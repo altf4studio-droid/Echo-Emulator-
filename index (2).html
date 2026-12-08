@@ -1,0 +1,2959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#0d1117" />
+<meta name="color-scheme" content="dark" />
+<title>Echo Emulator</title>
+<style>
+  :root { --bg:#0d1117; --panel:#181c22; --line:#323a46; --text:#e9eef5; --muted:#97a2b2;
+          --accent:#2f7dff; --ok:#34c759; --warn:#ffcc00; --err:#ff453a; --idle:#6b7280; --tb:44px; }
+  [hidden] { display: none !important; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--text); overflow: hidden;
+         font: 14px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  #root { position: fixed; inset: 0; display: flex; flex-direction: column; }
+  button, select { font: inherit; color: inherit; background: #262d37; border: 1px solid #3a4350;
+         border-radius: 7px; padding: 8px 11px; min-height: 36px; cursor: pointer; white-space: nowrap; }
+  select { background: #101419; }
+  button:hover { background: #2e3640; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.on, button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: #ffb4ad; }
+
+  #stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden;
+           background: radial-gradient(circle at 50% 40%, #1f4f9a 0%, #0b1d3d 60%, #04080f 100%); }
+  #screen-wrap { position: absolute; inset: 0; display: flex; }
+  #screen_container { flex: 1; min-width: 0; min-height: 0; display: flex;
+           align-items: center; justify-content: center; outline: none; }
+  #screen_container:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+  #screen_container, #screen_container * { user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+  #screen_container canvas { display: block; image-rendering: pixelated; background: #000;
+           box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+  #screen_container > div { font: 16px/16px Consolas, "Courier New", monospace; white-space: pre; letter-spacing: 0;
+           color: #c0c0c0; background: #000; line-height: 16px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+  #screen_container > div > div, #screen_container > div span { white-space: pre; font: inherit; line-height: inherit; }
+
+  #screen_container { cursor: crosshair; }
+  #screen_container.captured { cursor: none; }
+  #vm-hint { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 3; pointer-events: none;
+           background: rgba(20,24,32,.92); color: #e8eaf0; border: 1px solid rgba(255,255,255,.15);
+           border-radius: 8px; padding: 8px 14px; font: 13px system-ui, sans-serif; }
+  #vm-hint[hidden] { display: none; }
+  #tm-view { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; z-index: 2;
+           font: 16px/16px Consolas, "Courier New", monospace; white-space: pre; background: #000; color: #aaa;
+           pointer-events: none; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+  #tm-view[hidden] { display: none; }
+  #overlay .ov-card { max-height: 100%; overflow-y: auto; }
+  #ov-pick { display: grid; gap: 10px; margin: 14px 0 4px; }
+  #ov-pick[hidden] { display: none; }
+  #ov-pick button { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px;
+           text-align: left; padding: 10px 16px; min-height: 48px; font-size: 16px; white-space: normal; }
+  #ov-pick button small { font-size: 13px; opacity: .75; font-weight: 400; }
+  #ov-pick button.primary { font-weight: 600; }
+  #ov-pick .more { font-size: 14px; line-height: 1.6; margin-top: 4px; }
+  #ov-pick .more-t { opacity: .75; margin-bottom: 2px; }
+  #ov-pick .more a { color: #7fb4ff; }
+  #ov-pick .more-r span { opacity: .75; }
+  #overlay { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
+           padding: 16px; background: rgba(6,10,16,.7); }
+  #overlay[data-kind="warn"] { background: rgba(6,10,16,.35); align-items: flex-start; padding-top: 20px; }
+  .ov-card { width: min(480px, 100%); background: var(--panel); border: 1px solid var(--line);
+           border-radius: 12px; padding: 20px; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+  #overlay[data-kind="error"] .ov-card { border-color: var(--err); }
+  #overlay[data-kind="warn"] .ov-card { border-color: var(--warn); }
+  .ov-card h2 { font-size: 17px; margin-bottom: 6px; }
+  .ov-card p { color: var(--muted); word-break: break-word; white-space: pre-line; }
+  .bar { height: 6px; background: #2a313c; border-radius: 4px; overflow: hidden; margin-top: 10px; }
+  #ov-bar { height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+  .steps { list-style: none; margin-top: 12px; font: 12.5px/1.6 ui-monospace, Menlo, Consolas, monospace; }
+  .step.todo { color: #5d6675; } .step.active { color: var(--warn); } .step.done { color: var(--ok); }
+  .step.fail { color: var(--err); } .step.skip { color: #5d6675; }
+  .ov-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+
+  #debug { position: absolute; left: 8px; right: 8px; bottom: 8px; max-height: 50%; z-index: 4;
+           display: flex; flex-direction: column; background: rgba(9,11,15,.97); border: 1px solid var(--line);
+           border-radius: 10px; overflow: hidden; }
+  .dbg-head { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+           padding: 6px 10px; border-bottom: 1px solid var(--line); color: var(--muted); }
+  .dbg-head .btns { display: flex; gap: 6px; }
+  .dbg-head button { min-height: 28px; padding: 3px 9px; }
+  #dbg-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px;
+           padding: 8px; overflow: auto; }
+  .dbg-card { border: 1px solid #262c35; border-radius: 8px; padding: 7px 9px; }
+  .dbg-card h3 { font-size: 12px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .04em; }
+  .dbg-card dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px;
+           font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; }
+  .dbg-card dt { color: var(--muted); } .dbg-card dd { word-break: break-word; }
+  #log-list { list-style: none; max-height: 30%; overflow: auto; border-top: 1px solid var(--line); padding: 6px 10px;
+           font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; user-select: text; }
+  #log-list li.warn { color: var(--warn); } #log-list li.err { color: #ff8a80; }
+
+  #controls { display: flex; gap: 6px; align-items: center; overflow-x: auto; padding: 7px 8px;
+           background: var(--panel); border-top: 1px solid var(--line); scrollbar-width: thin; }
+  #controls .grp { display: flex; gap: 5px; flex: 0 0 auto; }
+  #controls .sep { width: 1px; align-self: stretch; background: var(--line); flex: 0 0 auto; margin: 2px 3px; }
+  #gsearch input { width: 190px; min-height: 36px; padding: 6px 10px; border-radius: 7px; border: 1px solid var(--line);
+           background: rgba(255,255,255,.06); color: inherit; font: inherit; }
+
+  #taskbar { height: var(--tb); flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 0 10px;
+           background: #0e0e10; border-top: 1px solid #2b2f36; color: var(--muted); }
+  #tb-vm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #tb-status { white-space: nowrap; }
+  #tray { display: flex; align-items: center; gap: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--idle); }
+  .dot.starting { background: var(--warn); } .dot.running { background: var(--ok); }
+  .dot.paused { background: var(--accent); } .dot.error { background: var(--err); }
+
+  .modal { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.6); display: flex;
+           align-items: center; justify-content: center; padding: 12px; }
+  .sheet { width: min(560px, 100%); max-height: 92dvh; overflow: auto; background: var(--panel);
+           border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+  .sheet.wide { width: min(680px, 100%); }
+  .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .sheet h2 { font-size: 17px; }
+  .sheet h3 { font-size: 14px; margin: 14px 0 4px; }
+  .hint { color: var(--muted); font-size: 12.5px; line-height: 1.5; margin: 6px 0 8px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0;
+         border-bottom: 1px solid #262c35; flex-wrap: wrap; }
+  .row > .txt { flex: 1 1 220px; min-width: 0; }
+  .row .title { font-weight: 600; }
+  .row .sub { color: var(--muted); font-size: 12px; word-break: break-word; }
+  .row .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill { display: inline-block; font-size: 11.5px; padding: 2px 8px; border-radius: 10px; border: 1px solid; margin-left: 6px; }
+  .pill.ok { color: var(--ok); border-color: #2a6b3c; }
+  .pill.warn { color: var(--warn); border-color: #7a6410; }
+  .pill.bad { color: var(--err); border-color: #7a2a25; }
+  .pill.idle { color: var(--muted); border-color: #3a4350; }
+  .summary { margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  /* Memory presets */
+  .tiers { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px; margin: 6px 0 2px; }
+  .tiers button { text-align: left; display: flex; flex-direction: column; gap: 2px; white-space: normal; }
+  .tiers button small { font-size: 12px; color: var(--muted); }
+  .tiers button.on small { color: #dbe8ff; }
+  #set-ram-range { width: min(240px, 100%); accent-color: var(--accent); }
+  #set-ram { width: 90px; background: #101419; border: 1px solid #3a4350; border-radius: 7px; padding: 7px 9px; color: inherit; font: inherit; min-height: 36px; }
+  #mem-warn { color: var(--warn); font-size: 12.5px; margin-top: 6px; line-height: 1.5; }
+  #tb-mem { white-space: nowrap; }
+  /* PlayStation player (EmulatorJS in its own frame) */
+  #game-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; z-index: 7; background: #000; }
+  #game-exit { position: absolute; top: 10px; right: 10px; z-index: 8; background: rgba(20,24,32,.9); }
+  #soft-input { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; }
+  @media (max-height: 520px) { :root { --tb: 34px; } }
+  /* Search window */
+  #search-win { position: absolute; inset: clamp(8px, 3vw, 28px); z-index: 9; display: flex; flex-direction: column;
+           background: #111620; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 60px rgba(0,0,0,.6); overflow: hidden; }
+  .s-bar { display: flex; gap: 8px; align-items: center; padding: 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  #s-form { display: flex; gap: 8px; flex: 1 1 260px; }
+  #sq { flex: 1; min-width: 0; min-height: 40px; padding: 8px 12px; border-radius: 8px; border: 1px solid #3a4350; background: #0b0f15; color: var(--text); font: 16px/1.2 inherit; }
+  #s-google, #s-art-link { color: #7fb4ff; white-space: nowrap; }
+  #s-results, #s-article { flex: 1; overflow: auto; padding: 14px 16px; }
+  #s-results { display: flex; flex-direction: column; gap: 14px; }
+  .s-note { color: var(--muted); }
+  .s-answer { background: #18202d; border: 1px solid #2c3a52; border-radius: 10px; padding: 12px 14px; }
+  .s-answer h3 { font-size: 17px; margin-bottom: 4px; }
+  .s-answer p { color: #cfd8e6; margin-bottom: 6px; line-height: 1.5; }
+  .s-answer a, .s-item a { color: #7fb4ff; }
+  .s-item p { color: var(--muted); line-height: 1.5; max-width: 75ch; }
+  .s-title { background: none; border: 0; padding: 0; min-height: 0; color: #8ab8ff; font-size: 16px; font-weight: 600; text-align: left; white-space: normal; }
+  .s-title:hover { background: none; text-decoration: underline; }
+  #s-results h4 { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .s-art-head { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+  #s-art-title { font-size: 22px; margin-bottom: 10px; }
+  #s-art-body p { line-height: 1.6; margin-bottom: 10px; max-width: 75ch; color: #d6dde8; }
+  /* Library */
+  .lib-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: #1d232c; flex-wrap: wrap; }
+  .lib-row > .ic { width: 22px; height: 22px; color: #8ab8ff; }
+  .lib-txt { flex: 1 1 200px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .lib-txt strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lib-txt small { color: var(--muted); font-size: 12.5px; }
+  #ov-pick .lib-row button { min-height: 34px !important; padding: 6px 10px !important; font-size: 14px !important; gap: 6px !important; }
+  #ov-pick .lib-row button.armed { background: #5a1d1a; border-color: #a33; }
+  .lib-empty { color: var(--muted); font-size: 13.5px; }
+  /* Icons */
+  .ic { width: 17px; height: 17px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 2;
+        stroke-linecap: round; stroke-linejoin: round; }
+  button { display: inline-flex; align-items: center; gap: 7px; }
+  #ov-pick button { flex-direction: row !important; align-items: center !important; justify-content: flex-start !important; gap: 12px !important; }
+  #ov-pick .ic { width: 22px; height: 22px; opacity: .9; }
+  /* Entrance screen */
+  #intro { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center;
+           background: radial-gradient(circle at 50% 42%, #173a73 0%, #0b1730 48%, #05080f 100%); transition: opacity .45s ease; }
+  #intro.out { opacity: 0; pointer-events: none; }
+  .intro-in { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 24px; }
+  .intro-mark { width: clamp(120px, 22vmin, 180px); height: auto; overflow: visible; }
+  .intro-mark .ring { fill: none; stroke: #2f7dff; stroke-width: 2; transform-origin: 80px 80px; opacity: 0;
+           animation: echo 2.4s ease-out infinite; }
+  .intro-mark .r2 { animation-delay: .8s; } .intro-mark .r3 { animation-delay: 1.6s; }
+  @keyframes echo { 0% { opacity: .9; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.15); } }
+  #intro h1 { font: 700 clamp(32px, 6vw, 52px)/1.05 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #fff; margin-top: 6px; }
+  #intro p { color: #9fb0c8; font-size: 16px; }
+  #intro-go { justify-content: center; margin-top: 14px; min-width: 160px; min-height: 46px; font-size: 16px; font-weight: 600; border-radius: 10px; }
+  @media (prefers-reduced-motion: reduce) { .intro-mark .ring { animation: none; opacity: .5; } #intro { transition: none; } }
+</style>
+</head>
+<body>
+<div id="intro" role="dialog" aria-label="Echo Emulator">
+  <div class="intro-in">
+    <svg class="intro-mark" viewBox="0 0 160 160" aria-hidden="true">
+      <circle class="ring r3" cx="80" cy="80" r="74" />
+      <circle class="ring r2" cx="80" cy="80" r="58" />
+      <circle class="ring r1" cx="80" cy="80" r="42" />
+      <rect x="54" y="54" width="52" height="52" rx="8" fill="#1a2433" stroke="#2f7dff" stroke-width="3" />
+      <g stroke="#2f7dff" stroke-width="3" stroke-linecap="round">
+        <path d="M64 54v-8M80 54v-8M96 54v-8M64 106v8M80 106v8M96 106v8M54 64h-8M54 80h-8M54 96h-8M106 64h8M106 80h8M106 96h8" />
+      </g>
+      <rect x="68" y="68" width="24" height="24" rx="4" fill="#2f7dff" opacity=".45" />
+    </svg>
+    <h1>Echo Emulator</h1>
+    <p>PC &amp; PlayStation in your browser</p>
+    <button id="intro-go" class="primary">Enter</button>
+  </div>
+</div>
+<div id="root">
+  <main id="stage">
+    <div id="screen-wrap">
+      <button id="game-exit" hidden>✕ Exit game</button>
+      <div id="screen_container" tabindex="0" role="application" aria-label="Virtual machine display"></div>
+      <div id="vm-hint" hidden></div>
+      <pre id="tm-view" hidden aria-hidden="true"></pre>
+    </div>
+    <section id="search-win" hidden aria-label="Search">
+      <div class="s-bar">
+        <form id="s-form" role="search">
+          <input id="sq" type="search" placeholder="Search the web" aria-label="Search" autocomplete="off" />
+          <button type="submit" class="primary" id="s-go">Search</button>
+        </form>
+        <a id="s-google" href="https://www.google.com/" target="_blank" rel="noopener">Google ↗</a>
+        <button id="s-close" type="button">Close</button>
+      </div>
+      <div id="s-results"><p class="s-note">Results come from Wikipedia and DuckDuckGo.</p></div>
+      <article id="s-article" hidden>
+        <div class="s-art-head"><button id="s-back" type="button">Back</button><a id="s-art-link" href="#" target="_blank" rel="noopener">Open on Wikipedia ↗</a></div>
+        <h2 id="s-art-title"></h2>
+        <div id="s-art-body"></div>
+      </article>
+    </section>
+    <div id="overlay" hidden data-kind="idle">
+      <div class="ov-card" role="status" aria-live="polite">
+        <h2 id="ov-title"></h2>
+        <p id="ov-detail"></p>
+        <div class="bar" id="ov-barwrap" hidden><div id="ov-bar"></div></div>
+        <ol class="steps" id="ov-steps" hidden></ol>
+        <div id="ov-pick" hidden></div>
+        <div class="ov-actions">
+          <button id="ov-a" hidden></button>
+          <button id="ov-b" hidden></button>
+          <button id="ov-c" hidden></button>
+        </div>
+      </div>
+    </div>
+    <section id="debug" hidden aria-label="Debug panel">
+      <div class="dbg-head">
+        <span>Debug panel</span>
+        <div class="btns">
+          <button id="dbg-copy">Copy log</button>
+          <button id="dbg-clear">Clear log</button>
+          <button id="dbg-close">Hide</button>
+        </div>
+      </div>
+      <div id="dbg-cards"></div>
+      <ol id="log-list"></ol>
+    </section>
+  </main>
+
+  <nav id="controls" aria-label="Virtual machine controls">
+    <div class="grp">
+      <button id="btn-power" class="primary">⏻ Power on</button>
+      <button id="btn-pause" disabled>❚❚ Pause</button>
+      <button id="btn-restart" disabled>⟳ Restart</button>
+      <button id="btn-rebuild" disabled>↺ Rebuild</button>
+    </div>
+    <span class="sep"></span>
+    <div class="grp">
+      <button data-latch="ControlLeft">Ctrl</button>
+      <button data-latch="AltLeft">Alt</button>
+      <button data-latch="ShiftLeft">Shift</button>
+      <button data-vmkey="Tab">Tab</button>
+      <button data-vmkey="Escape">Esc</button>
+      <button data-vmkey="Enter">Enter</button>
+      <button data-vmkey="Backspace">⌫</button>
+      <button data-vmkey="ArrowLeft">←</button>
+      <button data-vmkey="ArrowUp">↑</button>
+      <button data-vmkey="ArrowDown">↓</button>
+      <button data-vmkey="ArrowRight">→</button>
+      <button data-combo="cad">Ctrl+Alt+Del</button>
+      <button data-vmkey="MetaLeft">⊞ Win</button>
+    </div>
+    <span class="sep"></span>
+    <div class="grp">
+      <button id="btn-kb">Keyboard</button>
+      <button id="btn-save" disabled>Save</button>
+      <button id="btn-restore">Library</button>
+      <button id="btn-fs">Fullscreen</button>
+      <button id="btn-image">Disk</button>
+      <button id="btn-debug">Debug</button>
+      <button id="btn-setup">Setup</button>
+      <button id="btn-mem">Memory</button>
+      <button id="btn-games">Games</button>
+      <button id="btn-settings">Settings</button>
+      <button id="btn-crt" hidden>CRT</button>
+    </div>
+    <span class="sep"></span>
+    <form id="gsearch" class="grp" title="Opens Google in a new tab of your browser, not inside the virtual machine">
+      <input id="gq" type="search" placeholder="Search" aria-label="Search Google in a new browser tab" />
+      <button type="submit">Google</button>
+    </form>
+  </nav>
+
+  <footer id="taskbar">
+    <span class="dot" id="tb-dot"></span>
+    <span class="led" id="led" hidden></span>
+    <span id="tb-vm">No disk</span>
+    <span id="tb-status">Powered off</span>
+    <span id="tray"><span id="tb-mem"></span><time id="clock"></time></span>
+  </footer>
+
+  <div id="setup" class="modal" hidden>
+    <div class="sheet wide" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+      <div class="sheet-head">
+        <h2 id="setup-title">Setup: files and disk</h2>
+        <button id="setup-close">Close</button>
+      </div>
+      <p class="hint">Files load from a CDN unless you choose a local copy. Local files stay in memory for this page session only and are never uploaded.</p>
+      <div id="setup-rows"></div>
+      <h3>Disk image</h3>
+      <div class="row">
+        <div class="txt"><div class="title">Source</div><div class="sub" id="disk-status"></div></div>
+        <div class="btns">
+          <select id="disk-mode"></select>
+          <select id="disk-slot">
+            <option value="auto">Attach: auto</option>
+            <option value="cdrom">CD-ROM</option>
+            <option value="fda">Floppy A</option>
+            <option value="hda">Hard disk</option>
+          </select>
+          <button id="disk-pick">Choose file…</button>
+        </div>
+      </div>
+      <div class="summary" id="setup-summary"></div>
+      <div class="ov-actions">
+        <button id="setup-check">Check sources</button>
+        <button id="setup-go" class="primary">Power on</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="settings" class="modal" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="set-title">
+      <div class="sheet-head">
+        <h2 id="set-title">Memory &amp; settings</h2>
+        <button id="set-close">Done</button>
+      </div>
+      <h3>Memory preset</h3>
+      <div class="tiers" id="mem-tiers"></div>
+      <div class="row">
+        <div class="txt"><div class="title">RAM</div><div class="sub">16 MB to 2048 MB. Applies on the next power-on.</div></div>
+        <div class="btns">
+          <input id="set-ram-range" type="range" min="16" max="2048" step="16" aria-label="RAM in MB" />
+          <input id="set-ram" type="number" min="16" max="2048" step="1" aria-label="RAM in MB" /> MB
+        </div>
+      </div>
+      <div class="row">
+        <div class="txt"><div class="title">VGA memory</div><div class="sub">Video memory for high resolutions and colour depths. Applies on the next power-on.</div></div>
+        <select id="set-vga"></select>
+      </div>
+      <p id="mem-warn" hidden></p>
+      <div class="row">
+        <div class="txt"><div class="title">Empty hard disk for CD installs</div><div class="sub">Attached when booting a CD image (.iso), so installers like ReactOS have a disk. Kept across restarts, lost on power off.</div></div>
+        <select id="set-hd"><option value="0">None</option><option value="512">512 MB</option><option value="1024">1 GB</option><option value="2048">2 GB</option></select>
+      </div>
+      <div class="row">
+        <div class="txt"><div class="title">Network</div><div class="sub">Emulated NE2000 card. "Browser fetch" passes the guest's web requests to your browser (plain HTTP sites that allow it). Applies on the next power-on.</div></div>
+        <select id="set-net"><option value="off">Off</option><option value="fetch">Internet – browser fetch (recommended)</option></select>
+      </div>
+      <div class="row">
+        <div class="txt"><div class="title">Show debug panel</div></div>
+        <input id="set-debug" type="checkbox" />
+      </div>
+      <p class="hint">Keyboard input goes to the VM while the display has focus. Click the display to focus it. The guest is assumed to use a US keyboard layout.</p>
+    </div>
+  </div>
+
+  <input type="text" id="soft-input" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" tabindex="-1" aria-hidden="true" />
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ================================================================
+     Constants
+     v86 browser build: global class V86, created with new V86({...}).
+     Option and event names match the published v86.d.ts.
+     ================================================================ */
+  const MB = 1024 * 1024;
+  const $ = function (id) { return document.getElementById(id); };
+  const CDN = [
+    { name: 'jsDelivr', base: 'https://cdn.jsdelivr.net/npm/v86/' },
+    { name: 'copy.sh', base: 'https://copy.sh/v86/' }
+  ];
+  const DEP_DEFS = {
+    library: { title: 'Emulator library', file: 'libv86.js', accept: '.js', cdnPath: 'build/libv86.js',
+      hint: 'Use build/libv86.js from the v86 package.' },
+    wasm: { title: 'WebAssembly core', file: 'v86.wasm', accept: '.wasm', cdnPath: 'build/v86.wasm',
+      hint: 'Use build/v86.wasm from the same v86 version as libv86.js.' },
+    bios: { title: 'SeaBIOS firmware', file: 'seabios.bin', accept: '.bin', cdnPath: 'bios/seabios.bin',
+      hint: 'Use bios/seabios.bin from the v86 package.' },
+    vga: { title: 'VGA BIOS', file: 'vgabios.bin', accept: '.bin', cdnPath: 'bios/vgabios.bin',
+      hint: 'Use bios/vgabios.bin from the v86 package.' }
+  };
+  const DEP_KEYS = ['library', 'wasm', 'bios', 'vga'];
+  /* Disk presets. Files and minimum RAM follow v86's own demo list (src/browser/main.js, checked 2026-12-08).
+     Only single-file images are listed; chunked images (ReactOS, Haiku, FreeBSD…) need a format this page lacks. */
+  const DISK_MODES = {
+    kolibri:   { label: 'KolibriOS (floppy, graphical)', file: 'kolibri.img', slot: 'fda', cdn: true, mirrored: true },
+    freedos:   { label: 'FreeDOS (floppy)', file: 'freedos722.img', slot: 'fda', cdn: true, mirrored: true },
+    linux26:   { label: 'Linux 2.6 – Buildroot (CD-ROM, text)', file: 'linux.iso', slot: 'cdrom', cdn: true, mirrored: true },
+    linux:     { label: 'Linux 4 – Buildroot (CD-ROM, text)', file: 'linux4.iso', slot: 'cdrom', cdn: true },
+    dsl:       { label: 'Damn Small Linux 4.11 (CD-ROM, 53 MB)', file: 'dsl-4.11.rc2.iso', slot: 'cdrom', cdn: true, ram: 256 },
+    tinycore:  { label: 'Tiny Core Linux 11 (20 MB)', file: 'TinyCore-11.0.iso', slot: 'hda', cdn: true, ram: 256 },
+    helenos:   { label: 'HelenOS 0.14.1 (CD-ROM, 26 MB)', file: 'HelenOS-0.14.1-ia32.iso', slot: 'cdrom', cdn: true, ram: 256 },
+    oberon:    { label: 'Oberon (hard disk, 24 MB)', file: 'oberon.img', slot: 'hda', cdn: true },
+    openbsd:   { label: 'OpenBSD (installer + empty 512 MB disk)', file: 'openbsd.img', slot: 'fda', cdn: true, mirrored: true, blankHd: 512 },
+    tetros:    { label: 'Game: Tetros (boot sector)', file: 'tetros.img', slot: 'fda', cdn: true },
+    floppybird:{ label: 'Game: Floppy Bird', file: 'floppybird.img', slot: 'fda', cdn: true },
+    bootchess: { label: 'Game: BootChess', file: 'bootchess.img', slot: 'fda', cdn: true },
+    sectorforth:{ label: 'SectorForth (boot sector)', file: 'sectorforth.img', slot: 'fda', cdn: true },
+    local:     { label: 'Local file…', cdn: false },
+    none:      { label: 'None (BIOS only)', cdn: false }
+  };
+  Object.keys(DISK_MODES).forEach(function (k) {
+    const m = DISK_MODES[k];
+    if (!m.file) return;
+    m.path = 'images/' + m.file;
+    if (!m.mirrored) m.label += ' · copy.sh only';
+  });
+  // Keep only images that download from any page (jsDelivr mirror). copy.sh-only images were blocked in testing.
+  Object.keys(DISK_MODES).forEach(function (k) {
+    if (DISK_MODES[k].file && !DISK_MODES[k].mirrored) delete DISK_MODES[k];
+  });
+  const SLOT_LABELS = { cdrom: 'CD-ROM', fda: 'floppy A', hda: 'hard disk' };
+  const VGA_CHOICES = [4, 8, 16, 32, 64];
+  const FLOPPY_SIZES = [163840, 184320, 327680, 368640, 737280, 1228800, 1474560, 2949120];
+  const FLOPPY_MAX = 2880 * 1024;
+  const STAGES = [
+    { id: 'library', label: 'Emulator library' },
+    { id: 'wasm', label: 'WebAssembly core' },
+    { id: 'bios', label: 'SeaBIOS firmware' },
+    { id: 'vga', label: 'VGA BIOS' },
+    { id: 'disk', label: 'Disk image' },
+    { id: 'construct', label: 'Create emulator (RAM, VGA, devices)' },
+    { id: 'firmware', label: 'Firmware output' },
+    { id: 'guest', label: 'Guest operating system' }
+  ];
+  const PROBE_MS = 500;
+  const REACH_TIMEOUT_MS = 8000;
+  const FETCH_STALL_MS = 20000;
+  const LIB_TIMEOUT_MS = 20000;
+  const CPU_START_MS = 15000;
+  const OUTPUT_WAIT_MS = 30000;
+  const READ_CHUNK = 8 * MB;
+  const SERIAL_LINE_MAX = 200;
+  const PREFS_KEY = 'x86vm.v6';
+  const BOOT_FAIL_RE = /boot failed|no bootable device|could not read the boot disk/i;
+  const STALE = { stale: true };
+
+  /* PS/2 scancode set 1. Extended keys carry 0xE0. Break = make | 0x80. */
+  const KEYMAP = {
+    Escape: [0x01], Digit1: [0x02], Digit2: [0x03], Digit3: [0x04], Digit4: [0x05], Digit5: [0x06],
+    Digit6: [0x07], Digit7: [0x08], Digit8: [0x09], Digit9: [0x0A], Digit0: [0x0B], Minus: [0x0C],
+    Equal: [0x0D], Backspace: [0x0E], Tab: [0x0F], KeyQ: [0x10], KeyW: [0x11], KeyE: [0x12], KeyR: [0x13],
+    KeyT: [0x14], KeyY: [0x15], KeyU: [0x16], KeyI: [0x17], KeyO: [0x18], KeyP: [0x19], BracketLeft: [0x1A],
+    BracketRight: [0x1B], Enter: [0x1C], ControlLeft: [0x1D], KeyA: [0x1E], KeyS: [0x1F], KeyD: [0x20],
+    KeyF: [0x21], KeyG: [0x22], KeyH: [0x23], KeyJ: [0x24], KeyK: [0x25], KeyL: [0x26], Semicolon: [0x27],
+    Quote: [0x28], Backquote: [0x29], ShiftLeft: [0x2A], Backslash: [0x2B], KeyZ: [0x2C], KeyX: [0x2D],
+    KeyC: [0x2E], KeyV: [0x2F], KeyB: [0x30], KeyN: [0x31], KeyM: [0x32], Comma: [0x33], Period: [0x34],
+    Slash: [0x35], ShiftRight: [0x36], AltLeft: [0x38], Space: [0x39], CapsLock: [0x3A], F1: [0x3B],
+    F2: [0x3C], F3: [0x3D], F4: [0x3E], F5: [0x3F], F6: [0x40], F7: [0x41], F8: [0x42], F9: [0x43],
+    F10: [0x44], F11: [0x57], F12: [0x58], NumpadEnter: [0xE0, 0x1C], ControlRight: [0xE0, 0x1D],
+    AltRight: [0xE0, 0x38], MetaLeft: [0xE0, 0x5B], MetaRight: [0xE0, 0x5C], ContextMenu: [0xE0, 0x5D],
+    Insert: [0xE0, 0x52], Delete: [0xE0, 0x53], Home: [0xE0, 0x47], End: [0xE0, 0x4F], PageUp: [0xE0, 0x49],
+    PageDown: [0xE0, 0x51], ArrowUp: [0xE0, 0x48], ArrowLeft: [0xE0, 0x4B], ArrowRight: [0xE0, 0x4D],
+    ArrowDown: [0xE0, 0x50]
+  };
+
+  /* ================================================================
+     State
+     ================================================================ */
+  const settings = { ram: 64, vga: 8, diskMode: 'kolibri', slot: 'auto', debug: false, net: 'fetch', crt: true, blankHd: 1024 };
+  const app = {
+    power: 'off',            // off | starting | running | paused | error
+    gen: 0,                  // boot generation; async work from older runs is ignored
+    emu: null,
+    probe: null,
+    watch: null,
+    blobUrls: [],
+    cache: {},               // CDN bytes already downloaded this session
+    cdnBase: null,           // base URL that served libv86.js
+    dep: {},                 // library/wasm/bios/vga -> { source: 'cdn'|'local', reach, detail, file }
+    disk: { mode: 'kolibri', slot: 'auto', file: null, reach: 'unknown', detail: '' },
+    stages: STAGES.map(function (s) { return { id: s.id, label: s.label, state: 'todo', detail: '' }; }),
+    errors: [],
+    info: null,
+    writes: 0,
+    serial: { bytes: 0, line: '' },
+    lastLabel: '',
+    osGraphics: false,
+    bootFailed: false,
+    outputWarned: false,
+    runStart: 0,
+    savedState: null,
+    sizeEvents: 0
+  };
+  DEP_KEYS.forEach(function (k) { app.dep[k] = { source: 'cdn', reach: 'unknown', detail: '', file: null }; });
+  const physicalDown = new Map();
+  const latched = new Set();
+
+  /* A boot failure that names the stage and what to do next. */
+  class BootError extends Error {
+    constructor(stage, message, hint) { super(message); this.stage = stage; this.hint = hint || ''; }
+  }
+
+  /* ================================================================
+     Small helpers
+     ================================================================ */
+  function errText(err) { return err && err.message ? err.message : String(err); }
+  function shortName(url) { return String(url).split('/').pop(); }
+  function alive(gen) { return gen === app.gen; }
+  function formatSize(n) {
+    if (n < 1024) return n + ' B';
+    if (n < MB) return (n / 1024).toFixed(1) + ' KB';
+    if (n < 1024 * MB) return (n / MB).toFixed(1) + ' MB';
+    return (n / 1024 / MB).toFixed(2) + ' GB';
+  }
+  function yn(v) { return v ? 'yes' : 'no'; }
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function unique(list) {
+    return list.filter(function (v, i) { return v && list.indexOf(v) === i; });
+  }
+  function callEmu(label, fn) {
+    try {
+      const r = fn();
+      if (r && typeof r.catch === 'function') r.catch(function (err) { log(label + ' failed: ' + errText(err), 'err'); });
+      return r;
+    } catch (err) {
+      log(label + ' failed: ' + errText(err), 'err');
+      throw err;
+    }
+  }
+
+  /* ================================================================
+     Log
+     ================================================================ */
+  function log(msg, level) {
+    const list = $('log-list');
+    const li = el('li', level || '', new Date().toLocaleTimeString() + '  ' + msg);
+    list.appendChild(li);
+    while (list.children.length > 400) list.removeChild(list.firstChild);
+    list.scrollTop = list.scrollHeight;
+  }
+
+  /* ================================================================
+     Stages (boot progress)
+     ================================================================ */
+  function setStage(id, state, detail) {
+    const s = app.stages.find(function (x) { return x.id === id; });
+    if (!s) return;
+    const changed = s.state !== state;
+    s.state = state;
+    if (detail !== undefined) s.detail = detail;
+    if (changed) log('Stage "' + s.label + '": ' + state + (s.detail ? ' (' + s.detail + ')' : ''),
+                     state === 'fail' ? 'err' : null);
+  }
+  function activate(id, detail) {
+    app.stages.forEach(function (s) { if (s.state === 'active' && s.id !== id) setStage(s.id, 'done'); });
+    setStage(id, 'active', detail);
+  }
+  function finish(id, detail) { setStage(id, 'done', detail); }
+  function resetStages() {
+    app.stages.forEach(function (s) { s.state = 'todo'; s.detail = ''; });
+  }
+  function renderOverlaySteps() {
+    const ol = $('ov-steps');
+    ol.textContent = '';
+    const mark = { todo: '○', active: '◉', done: '✓', fail: '✕', skip: '–' };
+    app.stages.forEach(function (s) {
+      ol.appendChild(el('li', 'step ' + s.state,
+        (mark[s.state] || '○') + '  ' + s.label + (s.detail ? ' — ' + s.detail : '')));
+    });
+  }
+
+  /* ================================================================
+     Overlay
+     ================================================================ */
+  function showOverlay(kind, title, detail, actions, showSteps) {
+    const ov = $('overlay');
+    ov.hidden = false;
+    ov.dataset.kind = kind;
+    $('ov-title').textContent = title;
+    $('ov-detail').textContent = detail || '';
+    $('ov-barwrap').hidden = true;
+    $('ov-steps').hidden = !showSteps;
+    $('ov-pick').hidden = true;
+    if (showSteps) renderOverlaySteps();
+    ['ov-a', 'ov-b', 'ov-c'].forEach(function (id, i) {
+      const b = $(id);
+      const a = (actions || [])[i];
+      b.hidden = !a;
+      if (a) {
+        if (ACTION_ICONS[a.label]) setLabel(b, ACTION_ICONS[a.label], a.label); else b.textContent = a.label;
+        b.className = a.primary ? 'primary' : '';
+        b.onclick = a.fn;
+      }
+    });
+  }
+  function hideOverlay() { $('overlay').hidden = true; }
+  /* One-click start: each button picks a system and powers on. */
+  const QUICK = [
+    { mode: 'kolibri', title: 'KolibriOS', icon: 'monitor' },
+    { mode: 'freedos', title: 'FreeDOS', icon: 'floppy' },
+    { mode: 'linux26', title: 'Linux', icon: 'terminal' }
+  ];
+  function startSystem(mode) {
+    app.disk.mode = mode;
+    app.disk.reach = 'unknown';
+    saveSettings();
+    log('Quick start: ' + DISK_MODES[mode].label);
+    powerOn();
+  }
+  /* Opens a system file chosen by the user (button or drag and drop) and starts it at once. */
+  async function startLocalFile(f) {
+    if (!f) return;
+    if (app.power === 'starting' || app.power === 'running' || app.power === 'paused') powerOff();
+    showOverlay('busy', 'Opening ' + f.name, 'Reading ' + formatSize(f.size) + ' from your computer…', [], false);
+    try {
+      await setLocalDisk(f);
+    } catch (err) {
+      log('Could not read ' + f.name + ': ' + errText(err), 'err');
+      showIdle();
+      return;
+    }
+    if (app.disk.file.check.errors.length) {
+      showOverlay('error', 'This file cannot start', f.name + ': ' + app.disk.file.check.errors.join('; ') +
+        '\nUse a bootable .iso (CD) or .img (floppy or hard disk) file.', [{ label: 'Back', fn: showIdle, primary: true }], false);
+      return;
+    }
+    powerOn();
+  }
+  const MORE_SYSTEMS = [
+    { name: 'Alpine Linux (x86 Virtual ISO)', sub: 'current Linux · on its page pick x86 (32-bit) "Virtual" ISO, about 60 MB', url: 'https://alpinelinux.org/downloads/' },
+    { name: 'Damn Small Linux', sub: 'Linux with a desktop and mouse · 53 MB', url: 'https://copy.sh/v86/images/dsl-4.11.rc2.iso' },
+    { name: 'Tiny Core Linux', sub: 'Minimal Linux · 20 MB', url: 'https://copy.sh/v86/images/TinyCore-11.0.iso' },
+    { name: 'ReactOS', sub: 'Free Windows-like system · download the LiveCD .iso from its site', url: 'https://reactos.org/download/' }
+  ];
+  function addOwnFileUi(box) {
+    const open = el('button', '');
+    setLabel(open, 'folder', 'Open file…');
+    open.addEventListener('click', function () {
+      pickFile('.iso,.img,.ima,.vfd,.flp,.bin', startLocalFile);
+    });
+    box.appendChild(open);
+    const more = el('div', 'more');
+    more.appendChild(el('div', 'more-t', 'Download more'));
+    MORE_SYSTEMS.forEach(function (s) {
+      const a = el('a', '', s.name);
+      a.href = s.url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      const row = el('div', 'more-r');
+      row.appendChild(a);
+      more.appendChild(row);
+    });
+    box.appendChild(more);
+  }
+  document.addEventListener('dragover', function (e) { e.preventDefault(); });
+  document.addEventListener('drop', function (e) {
+    e.preventDefault();
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) startLocalFile(f);
+  });
+
+  /* ================================================================
+     Line icons (24×24, stroke = currentColor). Shapes in the style of Lucide (ISC licence).
+     ================================================================ */
+  const ICONS = {
+    power: '<path d="M12 2v9"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>',
+    pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+    play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+    restart: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+    rebuild: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/>',
+    monitor: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
+    floppy: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/>',
+    terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
+    gamepad: '<line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="15" y1="13" x2="15.01" y2="13"/><line x1="18" y1="11" x2="18.01" y2="11"/><path d="M17.3 5H6.7a4 4 0 0 0-4 3.6C2.6 9.4 2 14.5 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.4-1.4A2 2 0 0 1 9.8 16h4.4a2 2 0 0 1 1.4.6L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.5-.6-6.6-.7-7.4A4 4 0 0 0 17.3 5z"/>',
+    folder: '<path d="M6 14l1.5-2.9A2 2 0 0 1 9.2 10H20a2 2 0 0 1 1.9 2.5l-1.5 6a2 2 0 0 1-1.9 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.7.9l.8 1.2a2 2 0 0 0 1.7.9H18a2 2 0 0 1 2 2v2"/>',
+    disc: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2"/>',
+    chip: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/>',
+    external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    keyboard: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M7 16h10"/>',
+    save: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+    load: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+    fullscreen: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
+    debug: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/>',
+    setup: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9l-3.8 3.8z"/>',
+    memory: '<rect x="2" y="7" width="20" height="10" rx="1"/><path d="M6 11v2M10 11v2M14 11v2M18 11v2M6 17v3M18 17v3"/>',
+    settings: '<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="7" cy="18" r="2"/>',
+    search: '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.6" y2="16.6"/>',
+    back: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
+    windows: '<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>',
+    library: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+    trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+    close: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'
+  };
+  function icon(name) {
+    return '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
+  /* Replaces a button's content with an icon and a text label. */
+  function setLabel(btn, name, text) {
+    btn.innerHTML = icon(name);
+    btn.appendChild(document.createTextNode(text));
+  }
+  const ACTION_ICONS = { 'Back': 'back', 'Setup': 'setup', 'Try again': 'restart', 'Restart': 'restart', 'Cancel': 'close', 'Dismiss': 'close' };
+  const STATIC_ICONS = {
+    'btn-restart': 'restart', 'btn-rebuild': 'rebuild', 'btn-kb': 'keyboard', 'btn-save': 'save', 'btn-restore': 'library',
+    'btn-fs': 'fullscreen', 'btn-image': 'disc', 'btn-debug': 'debug', 'btn-setup': 'setup', 'btn-mem': 'memory',
+    'btn-games': 'gamepad', 'btn-settings': 'settings', 'game-exit': 'close', 's-go': 'search', 's-close': 'close', 's-back': 'back'
+  };
+  function applyStaticIcons() {
+    Object.keys(STATIC_ICONS).forEach(function (id) {
+      const b = $(id);
+      if (b) setLabel(b, STATIC_ICONS[id], b.textContent.replace(/^[^A-Za-z]+/, '').trim());
+    });
+    const win = document.querySelector('[data-vmkey="MetaLeft"]');
+    if (win) setLabel(win, 'windows', 'Win');
+    const go = document.querySelector('#gsearch button');
+    if (go) setLabel(go, 'search', 'Search');
+  }
+
+  /* ================================================================
+     Search window inside the screen. Uses two sources that allow requests
+     from any page: Wikipedia's search API and DuckDuckGo's instant answers.
+     All remote text is inserted as text, never as HTML.
+     ================================================================ */
+  const search = { q: '', results: [] };
+
+  function safeUrl(u) {
+    return /^https?:\/\//i.test(u || '') ? u : '';
+  }
+  function plain(htmlSnippet) {
+    const d = new DOMParser().parseFromString('<p>' + (htmlSnippet || '') + '</p>', 'text/html');
+    return d.body.textContent || '';
+  }
+  function linkEl(text, url) {
+    const a = el('a', '', text);
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    return a;
+  }
+
+  function openSearch(q) {
+    $('search-win').hidden = false;
+    if (typeof q === 'string' && q.trim()) {
+      $('sq').value = q.trim();
+      runSearch(q.trim());
+    } else {
+      $('sq').focus();
+    }
+  }
+  function closeSearch() { $('search-win').hidden = true; }
+
+  async function runSearch(q) {
+    search.q = q;
+    $('s-article').hidden = true;
+    const box = $('s-results');
+    box.hidden = false;
+    box.textContent = '';
+    box.appendChild(el('p', 's-note', 'Searching…'));
+    $('s-google').href = 'https://www.google.com/search?q=' + encodeURIComponent(q);
+    log('Search: ' + q);
+    const wikiUrl = 'https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=10&srsearch=' + encodeURIComponent(q);
+    const ddgUrl = 'https://api.duckduckgo.com/?format=json&no_html=1&skip_disambig=1&q=' + encodeURIComponent(q);
+    const [wiki, ddg] = await Promise.all([
+      fetch(wikiUrl).then(function (r) { return r.json(); }).catch(function () { return null; }),
+      fetch(ddgUrl).then(function (r) { return r.json(); }).catch(function () { return null; })
+    ]);
+    if (search.q !== q) return;   // a newer search started
+    box.textContent = '';
+    let count = 0;
+    if (ddg && ddg.AbstractText) {
+      const card = el('div', 's-answer');
+      card.appendChild(el('h3', '', ddg.Heading || q));
+      card.appendChild(el('p', '', ddg.AbstractText));
+      if (safeUrl(ddg.AbstractURL)) card.appendChild(linkEl((ddg.AbstractSource || 'Source') + ' ↗', ddg.AbstractURL));
+      box.appendChild(card);
+      count++;
+    }
+    const hits = wiki && wiki.query && wiki.query.search ? wiki.query.search : [];
+    hits.forEach(function (h) {
+      const item = el('div', 's-item');
+      const t = el('button', 's-title', h.title);
+      t.type = 'button';
+      t.addEventListener('click', function () { showArticle(h.title); });
+      item.appendChild(t);
+      item.appendChild(el('p', '', plain(h.snippet) + '…'));
+      box.appendChild(item);
+      count++;
+    });
+    const related = ddg && ddg.RelatedTopics ? ddg.RelatedTopics.filter(function (r) { return r.Text && safeUrl(r.FirstURL); }).slice(0, 5) : [];
+    if (related.length) {
+      box.appendChild(el('h4', '', 'Related'));
+      related.forEach(function (r) {
+        const item = el('div', 's-item');
+        item.appendChild(linkEl(r.Text, r.FirstURL));
+        box.appendChild(item);
+        count++;
+      });
+    }
+    if (!count) {
+      box.appendChild(el('p', 's-note', wiki || ddg
+        ? 'No results. Try other words, or search on Google.'
+        : 'Search is unavailable right now. Check your connection, or search on Google.'));
+    }
+  }
+
+  async function showArticle(title) {
+    const art = $('s-article');
+    $('s-results').hidden = true;
+    art.hidden = false;
+    $('s-art-title').textContent = title;
+    $('s-art-body').textContent = 'Loading…';
+    $('s-art-link').href = 'https://en.wikipedia.org/wiki/' + encodeURIComponent(title.replace(/ /g, '_'));
+    try {
+      const r = await fetch('https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=plain&format=json&origin=*&redirects=1&titles=' + encodeURIComponent(title));
+      const j = await r.json();
+      const pages = j.query && j.query.pages ? Object.values(j.query.pages) : [];
+      const text = pages[0] && pages[0].extract ? pages[0].extract : 'No text available for this page.';
+      const body = $('s-art-body');
+      body.textContent = '';
+      text.split(/\n+/).filter(Boolean).slice(0, 80).forEach(function (para) { body.appendChild(el('p', '', para)); });
+    } catch (err) {
+      $('s-art-body').textContent = 'Could not load this page: ' + errText(err);
+    }
+    art.scrollTop = 0;
+  }
+
+  /* ================================================================
+     Library: saved PCs (full machine state: RAM, CPU, screen, every disk)
+     and PlayStation games, kept in this browser's IndexedDB.
+     ================================================================ */
+  const LIB_DB = 'echo-library';
+  function libOpen() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('this browser has no IndexedDB')); return; }
+      const r = indexedDB.open(LIB_DB, 1);
+      r.onupgradeneeded = function () {
+        const d = r.result;
+        if (!d.objectStoreNames.contains('items')) d.createObjectStore('items', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs');
+      };
+      r.onsuccess = function () { resolve(r.result); };
+      r.onerror = function () { reject(r.error || new Error('could not open storage')); };
+    });
+  }
+  /* Runs one request in one store; resolves with its result when the transaction completes. */
+  async function idb(store, mode, op) {
+    const db = await libOpen();
+    return new Promise(function (resolve, reject) {
+      const tx = db.transaction(store, mode);
+      const req = op(tx.objectStore(store));
+      let val;
+      if (req) req.onsuccess = function () { val = req.result; };
+      tx.oncomplete = function () { db.close(); resolve(val); };
+      tx.onerror = tx.onabort = function () { db.close(); reject(tx.error || new Error('storage error')); };
+    });
+  }
+  const libList = function () { return idb('items', 'readonly', function (s) { return s.getAll(); }); };
+  const libGetBlob = function (key) { return idb('blobs', 'readonly', function (s) { return s.get(key); }); };
+  async function libPut(item, blobKey, data) {
+    if (data !== undefined) await idb('blobs', 'readwrite', function (s) { return s.put(data, blobKey); });
+    await idb('items', 'readwrite', function (s) { return s.put(item); });
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+  }
+  async function libDelete(item) {
+    await idb('blobs', 'readwrite', function (s) { return s.delete(item.blobKey); });
+    await idb('items', 'readwrite', function (s) { return s.delete(item.id); });
+  }
+  function storageError(err) {
+    return /quota/i.test(errText(err)) ? 'browser storage is full; delete something from the Library' : errText(err);
+  }
+
+  /* Saves the running PC into the Library (updates its entry if it came from there). */
+  async function saveToLibrary() {
+    const emu = app.emu;
+    if (!emu || (app.power !== 'running' && app.power !== 'paused') || !app.runCfg) return;
+    showHint('Saving…');
+    try {
+      const state = await emu.save_state();
+      const id = app.libId || ('pc-' + Date.now());
+      const item = {
+        id: id, kind: 'pc', name: app.runCfg.name, updated: Date.now(), size: state.byteLength,
+        ramMb: app.runCfg.ramMb, vga: app.runCfg.vga, net: app.runCfg.net, drives: app.runCfg.drives, blobKey: id + ':state'
+      };
+      await libPut(item, item.blobKey, state);
+      app.libId = id;
+      log('Saved "' + item.name + '" to the Library (' + formatSize(state.byteLength) + ')');
+      showHint('Saved to Library');
+    } catch (err) {
+      log('Save to Library failed: ' + storageError(err), 'err');
+      showHint('Save failed: ' + storageError(err));
+    }
+  }
+
+  async function resumeItem(item) {
+    if (item.kind === 'ps1') {
+      try {
+        const blob = await libGetBlob(item.blobKey);
+        if (!blob) throw new Error('game file missing from storage');
+        launchPs1(new File([blob], item.name), true);
+      } catch (err) { log('Could not open ' + item.name + ': ' + storageError(err), 'err'); }
+      return;
+    }
+    try {
+      showOverlay('busy', 'Opening ' + item.name, 'Reading from the Library…', [], false);
+      const state = await libGetBlob(item.blobKey);
+      if (!state) throw new Error('saved state missing from storage');
+      if (app.power !== 'off' && app.power !== 'error') powerOff();
+      app.resume = { item: item, state: state };
+      powerOn();
+    } catch (err) {
+      log('Could not open ' + item.name + ': ' + storageError(err), 'err');
+      showLibrary();
+    }
+  }
+
+  async function libAddGame(file) {
+    const id = 'ps1-' + file.name + '-' + file.size;
+    try {
+      await libPut({ id: id, kind: 'ps1', name: file.name, updated: Date.now(), size: file.size, blobKey: id + ':game' }, id + ':game', file);
+      log(file.name + ' added to the Library');
+    } catch (err) {
+      log(file.name + ' was not added to the Library: ' + storageError(err), 'warn');
+    }
+  }
+
+  function exportItem(item) {
+    libGetBlob(item.blobKey).then(function (data) {
+      const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data]));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = item.kind === 'pc' ? item.name.replace(/[^\w .-]+/g, '') + '.state' : item.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    }).catch(function (err) { log('Export failed: ' + storageError(err), 'err'); });
+  }
+
+  async function showLibrary() {
+    if (game.frame) exitGame();
+    showOverlay('idle', 'Library', '', [{ label: 'Back', fn: showIdle }], false);
+    const box = $('ov-pick');
+    box.textContent = '';
+    box.hidden = false;
+    let items;
+    try { items = await libList(); } catch (err) {
+      box.appendChild(el('p', 'lib-empty', 'The Library is unavailable: ' + errText(err)));
+      return;
+    }
+    items.sort(function (a, b) { return b.updated - a.updated; });
+    if (!items.length) {
+      box.appendChild(el('p', 'lib-empty', 'Nothing saved yet. Start a system and press Save, or open a PlayStation game.'));
+    }
+    items.forEach(function (item) {
+      const row = el('div', 'lib-row');
+      row.insertAdjacentHTML('afterbegin', icon(item.kind === 'pc' ? 'monitor' : 'disc'));
+      const txt = el('div', 'lib-txt');
+      txt.appendChild(el('strong', '', item.name));
+      const when = new Date(item.updated).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      txt.appendChild(el('small', '', (item.kind === 'pc' ? 'PC · ' + memText(item.ramMb, item.vga) : 'PlayStation 1') +
+        ' · ' + formatSize(item.size) + ' · ' + when));
+      row.appendChild(txt);
+      const play = el('button', 'primary');
+      setLabel(play, 'play', item.kind === 'pc' ? 'Resume' : 'Play');
+      play.addEventListener('click', function () { resumeItem(item); });
+      row.appendChild(play);
+      const exp = el('button', '');
+      setLabel(exp, 'save', 'Export');
+      exp.addEventListener('click', function () { exportItem(item); });
+      row.appendChild(exp);
+      const del = el('button', '');
+      setLabel(del, 'trash', 'Delete');
+      del.addEventListener('click', function () {
+        if (!del.classList.contains('armed')) { del.classList.add('armed'); setLabel(del, 'trash', 'Sure?'); return; }
+        libDelete(item).then(function () { log('Deleted "' + item.name + '" from the Library'); showLibrary(); })
+          .catch(function (err) { log('Delete failed: ' + storageError(err), 'err'); });
+      });
+      row.appendChild(del);
+      box.appendChild(row);
+    });
+    if (navigator.storage && navigator.storage.estimate) {
+      navigator.storage.estimate().then(function (e) {
+        if (e && e.quota) box.appendChild(el('p', 'lib-empty', 'Storage used: ' + formatSize(e.usage || 0) + ' of ' + formatSize(e.quota)));
+      }).catch(function () {});
+    }
+  }
+
+  /* ================================================================
+     Games: PlayStation 1 through EmulatorJS (its own CDN), in a separate frame.
+     The frame keeps EmulatorJS's globals away from v86 and is removed on exit.
+     Game and BIOS files are the user's own; nothing is downloaded but the emulator.
+     ================================================================ */
+  const EJS_DATA = 'https://cdn.emulatorjs.org/stable/data/';
+  const PS2_WEB = 'https://playjs.purei.org/';
+  const game = { bios: null, frame: null };
+
+  function exitGame() {
+    if (game.frame) { game.frame.remove(); game.frame = null; }
+    $('game-exit').hidden = true;
+    $('tb-vm').textContent = 'No disk';
+    log('Game closed');
+    showIdle();
+  }
+
+  async function launchPs1(file, fromLib) {
+    if (!file) return;
+    if (!fromLib) libAddGame(file);
+    if (!game.bios) {
+      try { const b = await libGetBlob('ps1-bios'); if (b) game.bios = b instanceof File ? b : new File([b], 'bios.bin'); } catch (e) { /* no saved BIOS */ }
+    }
+    if (app.power !== 'off' && app.power !== 'error') powerOff();
+    hideOverlay();
+    if (game.frame) game.frame.remove();
+    const frame = document.createElement('iframe');
+    frame.id = 'game-frame';
+    frame.title = 'PlayStation player';
+    frame.allow = 'fullscreen; gamepad; autoplay';
+    frame.srcdoc = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#000}' +
+      '#game{width:100%;height:100%}</style></head><body><div id="game"></div></body></html>';
+    frame.addEventListener('load', function () {
+      const w = frame.contentWindow;
+      try {
+        w.EJS_player = '#game';
+        w.EJS_core = 'psx';
+        w.EJS_gameUrl = file;               // EmulatorJS accepts a File object
+        w.EJS_gameName = file.name.replace(/\.[^.]+$/, '');
+        if (game.bios) w.EJS_biosUrl = w.URL.createObjectURL(game.bios);
+        w.EJS_pathtodata = EJS_DATA;
+        w.EJS_startOnLoaded = true;
+        w.EJS_color = '#2f7dff';
+        w.onerror = function (msg) { log('PlayStation player: ' + msg, 'err'); };
+        const s = w.document.createElement('script');
+        s.src = EJS_DATA + 'loader.js';
+        s.onerror = function () {
+          log('Could not load EmulatorJS from ' + EJS_DATA, 'err');
+          showOverlay('error', 'PlayStation player unavailable',
+            'EmulatorJS could not be loaded from cdn.emulatorjs.org. Check your connection and try again.',
+            [{ label: 'Back', fn: exitGame, primary: true }], false);
+        };
+        w.document.body.appendChild(s);
+        log('PlayStation 1: starting ' + file.name + (game.bios ? ' with BIOS ' + game.bios.name : ' (built-in BIOS replacement)'));
+      } catch (err) {
+        log('PlayStation player could not start: ' + errText(err), 'err');
+      }
+    });
+    $('stage').appendChild(frame);
+    game.frame = frame;
+    $('game-exit').hidden = false;
+    $('tb-vm').textContent = 'PlayStation 1 · ' + file.name;
+  }
+
+  function showGames() {
+    showOverlay('idle', 'Games', 'Use your own game files.',
+      [{ label: 'Back', fn: showIdle }], false);
+    const box = $('ov-pick');
+    box.textContent = '';
+    const ps1 = el('button', 'primary');
+    setLabel(ps1, 'disc', 'PlayStation 1');
+    ps1.addEventListener('click', function () { pickFile('.chd,.pbp,.bin,.iso,.img,.cue,.zip,.7z', launchPs1); });
+    box.appendChild(ps1);
+    const bios = el('button', '');
+    setLabel(bios, 'chip', game.bios ? 'PS1 BIOS: ' + game.bios.name : 'PS1 BIOS (optional)');
+    bios.addEventListener('click', function () {
+      pickFile('.bin', function (f) { game.bios = f; idb('blobs', 'readwrite', function (s) { return s.put(f, 'ps1-bios'); }).catch(function () {}); log('PS1 BIOS selected: ' + f.name); showGames(); });
+    });
+    box.appendChild(bios);
+    const ps2 = el('button', '');
+    setLabel(ps2, 'external', 'PlayStation 2');
+    ps2.addEventListener('click', function () { window.open(PS2_WEB, '_blank', 'noopener'); log('Opened Play!.js (PS2) in a new tab'); });
+    box.appendChild(ps2);
+    box.hidden = false;
+  }
+
+  function showIdle() {
+    showOverlay('idle', 'Select a system', '',
+      [{ label: 'Setup', fn: openSetup }], false);
+    const box = $('ov-pick');
+    box.textContent = '';
+    QUICK.forEach(function (q, i) {
+      if (!DISK_MODES[q.mode]) return;
+      const b = el('button', i === 0 ? 'primary' : '');
+      setLabel(b, q.icon, q.title);
+      b.addEventListener('click', function () { startSystem(q.mode); });
+      box.appendChild(b);
+    });
+    const gb = el('button', '');
+    setLabel(gb, 'gamepad', 'Games');
+    gb.addEventListener('click', showGames);
+    box.appendChild(gb);
+    const lb = el('button', '');
+    setLabel(lb, 'library', 'Library');
+    lb.addEventListener('click', showLibrary);
+    box.appendChild(lb);
+    const sb = el('button', '');
+    setLabel(sb, 'search', 'Search the web');
+    sb.addEventListener('click', function () { openSearch(); });
+    box.appendChild(sb);
+    addOwnFileUi(box);
+    box.hidden = false;
+  }
+  function showProgress(label, got, total) {
+    const pct = total ? Math.min(100, Math.floor(got / total * 100)) : null;
+    $('ov-detail').textContent = label + ': ' + (pct === null ? formatSize(got) : pct + '% of ' + formatSize(total));
+    $('ov-barwrap').hidden = pct === null;
+    if (pct !== null) $('ov-bar').style.width = pct + '%';
+  }
+
+  /* ================================================================
+     Power state and status line
+     ================================================================ */
+  const STATE_TEXT = { off: 'Standby', starting: 'Starting', running: 'Running', paused: 'Paused', error: 'Error' };
+  function setPower(p) {
+    app.power = p;
+    $('tb-status').textContent = STATE_TEXT[p] || p;
+    $('tb-dot').className = 'dot ' + p;
+    const on = p !== 'off' && p !== 'error';
+    const power = $('btn-power');
+    setLabel(power, 'power', on ? 'Power off' : 'Power on');
+    power.className = on ? 'danger' : 'primary';
+    $('led').className = 'led ' + ({ off: 'standby', starting: 'busy', running: 'on', paused: 'standby', error: 'err' })[p];
+    updateButtons();
+  }
+  function updateButtons() {
+    const p = app.power;
+    const live = p === 'running' || p === 'paused';
+    $('btn-pause').disabled = !live;
+    if (p === 'paused') setLabel($('btn-pause'), 'play', 'Resume'); else setLabel($('btn-pause'), 'pause', 'Pause');
+    $('btn-restart').disabled = !live;
+    $('btn-rebuild').disabled = p === 'starting';
+    $('btn-save').disabled = !live;
+    $('btn-restore').disabled = false;
+    $('btn-kb').disabled = p !== 'running';
+    document.querySelectorAll('[data-vmkey], [data-latch], [data-combo]').forEach(function (b) {
+      b.disabled = p !== 'running';
+    });
+    $('btn-fs').disabled = !(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+  }
+
+  /* ================================================================
+     Network: reachability checks and byte downloads
+     ================================================================ */
+  /* Rejects if the promise has not settled within ms. Does not pass any AbortSignal to fetch. */
+  function withTimeout(promise, ms) {
+    let timer = null;
+    const limit = new Promise(function (_, reject) {
+      timer = setTimeout(function () { reject(new Error('timed out')); }, ms);
+    });
+    return Promise.race([promise, limit]).then(
+      function (v) { clearTimeout(timer); return v; },
+      function (e) { clearTimeout(timer); throw e; });
+  }
+
+  async function headOk(url) {
+    try {
+      const res = await withTimeout(fetch(url, { method: 'HEAD', cache: 'no-cache' }), REACH_TIMEOUT_MS);
+      if (res.ok || res.status === 405) return { ok: true, detail: 'HTTP ' + res.status };
+      return { ok: false, detail: 'HTTP ' + res.status };
+    } catch (err) {
+      return { ok: false, detail: err.message === 'timed out' ? 'timed out' : 'blocked or unreachable' };
+    }
+  }
+
+  async function checkCdn(path) {
+    let last = 'no source';
+    for (let i = 0; i < CDN.length; i++) {
+      const r = await headOk(CDN[i].base + path);
+      if (r.ok) return { ok: true, detail: CDN[i].name + ' ' + r.detail };
+      last = CDN[i].name + ': ' + r.detail;
+    }
+    return { ok: false, detail: last };
+  }
+
+  /* Downloads a URL to an ArrayBuffer. Fails if the response is slow to start or stalls mid-body. */
+  async function fetchBytes(url, onProgress) {
+    let reader = null;
+    let stalled = false;
+    let stallTimer = null;
+    const arm = function () {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(function () {
+        stalled = true;
+        if (reader) reader.cancel().catch(function () {});
+      }, FETCH_STALL_MS);
+    };
+    try {
+      const res = await withTimeout(fetch(url, { cache: 'no-cache' }), FETCH_STALL_MS);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const total = Number(res.headers.get('content-length')) || 0;
+      if (!res.body || !res.body.getReader) {
+        const whole = await res.arrayBuffer();
+        if (onProgress) onProgress(whole.byteLength, whole.byteLength);
+        return whole;
+      }
+      reader = res.body.getReader();
+      const parts = [];
+      let got = 0;
+      arm();
+      for (;;) {
+        const r = await reader.read();
+        if (stalled) throw new Error('no data for ' + (FETCH_STALL_MS / 1000) + ' s');
+        if (r.done) break;
+        arm();
+        parts.push(r.value);
+        got += r.value.byteLength;
+        if (onProgress) onProgress(got, total);
+      }
+      const out = new Uint8Array(got);
+      let off = 0;
+      parts.forEach(function (p) { out.set(p, off); off += p.byteLength; });
+      return out.buffer;
+    } catch (err) {
+      if (stalled) throw new Error('no data for ' + (FETCH_STALL_MS / 1000) + ' s');
+      throw err;
+    } finally {
+      clearTimeout(stallTimer);
+    }
+  }
+
+  /* Downloads from the CDN, trying the base that worked before first, then the other host. */
+  async function fetchCdn(cacheKey, path, stageId, label, sameHostOnly) {
+    // Cache per host, so files from different v86 versions are never mixed.
+    const bases = sameHostOnly && app.cdnBase
+      ? [app.cdnBase]
+      : unique([app.cdnBase].concat(CDN.map(function (c) { return c.base; }))).filter(Boolean);
+    for (let j = 0; j < bases.length; j++) {
+      const hit = app.cache[cacheKey + '@' + bases[j]];
+      if (hit) {
+        log(label + ': using the copy already downloaded from this host');
+        return hit.slice(0);
+      }
+    }
+    let lastErr = null;
+    for (let i = 0; i < bases.length; i++) {
+      const src = CDN.find(function (c) { return c.base === bases[i]; });
+      try {
+        const buf = await fetchBytes(bases[i] + path, function (got, total) { showProgress(label, got, total); });
+        app.cache[cacheKey + '@' + bases[i]] = buf;
+        log(label + ' downloaded from ' + src.name + ' (' + formatSize(buf.byteLength) + ')');
+        return buf.slice(0);
+      } catch (err) {
+        lastErr = err;
+        log(label + ' from ' + src.name + ' failed: ' + errText(err), 'warn');
+      }
+    }
+    throw new BootError(stageId, label + ' could not be downloaded (' + errText(lastErr) + ').',
+      'Check your network, or choose a local copy of this file in Setup.');
+  }
+
+  /* Reads a local file into memory in chunks. */
+  function readBlob(blob) {
+    return new Promise(function (resolve, reject) {
+      const fr = new FileReader();
+      fr.onload = function () { resolve(fr.result); };
+      fr.onerror = function () { reject(fr.error || new Error('read failed')); };
+      fr.readAsArrayBuffer(blob);
+    });
+  }
+  async function readFileToBuffer(file) {
+    const out = new Uint8Array(file.size);
+    let offset = 0;
+    while (offset < file.size) {
+      const end = Math.min(offset + READ_CHUNK, file.size);
+      out.set(new Uint8Array(await readBlob(file.slice(offset, end))), offset);
+      offset = end;
+    }
+    return out.buffer;
+  }
+
+  /* ================================================================
+     Validation: checks each file's format before it reaches the emulator
+     ================================================================ */
+  function slotFor(name, size) {
+    if (/\.iso$/i.test(name)) return 'cdrom';
+    if (size <= FLOPPY_MAX && /\.(img|ima|vfd|flp|bin)$/i.test(name)) return 'fda';
+    return 'hda';
+  }
+
+  function validateBytes(key, buf, slot) {
+    const u8 = new Uint8Array(buf);
+    const size = u8.length;
+    const errors = [];
+    const warnings = [];
+    let bootSig = null;
+    if (size === 0) {
+      errors.push('the file is empty');
+    } else if (key === 'library') {
+      const head = new TextDecoder().decode(u8.subarray(0, Math.min(size, 8 * MB)));
+      if (!/\bV86\b/.test(head)) errors.push('does not contain the V86 class (not a libv86.js build)');
+    } else if (key === 'wasm') {
+      if (size < 8 || u8[0] !== 0x00 || u8[1] !== 0x61 || u8[2] !== 0x73 || u8[3] !== 0x6d) {
+        errors.push('not a WebAssembly module (the 0x00 61 73 6D header is missing)');
+      }
+    } else if (key === 'bios') {
+      if (size < 64 * 1024) errors.push('too small for a BIOS image (' + size + ' bytes)');
+      else if (size > 16 * MB) errors.push('too large for a BIOS image');
+      else if (size % 4096) warnings.push('size is not a multiple of 4 KiB; confirm this is seabios.bin');
+    } else if (key === 'vga') {
+      if (size < 512) errors.push('too small for a VGA BIOS');
+      else if (u8[0] !== 0x55 || u8[1] !== 0xaa) errors.push('missing option ROM signature 55 AA at offset 0');
+    } else if (key === 'disk') {
+      if (slot === 'cdrom') {
+        if (size < 0x8006) {
+          errors.push('too small for an ISO image');
+        } else if (String.fromCharCode(u8[0x8001], u8[0x8002], u8[0x8003], u8[0x8004], u8[0x8005]) !== 'CD001') {
+          errors.push('no ISO 9660 signature ("CD001" at offset 0x8001)');
+        }
+      } else {
+        if (size % 512) warnings.push('size is not a multiple of 512 bytes');
+        if (slot === 'fda' && FLOPPY_SIZES.indexOf(size) === -1) {
+          warnings.push('not a standard floppy size; the emulator may reject it');
+        }
+        if (size >= 512) {
+          bootSig = u8[510] === 0x55 && u8[511] === 0xaa;
+          if (!bootSig) warnings.push('no boot signature 55 AA at offset 510; the BIOS will not boot this sector');
+        }
+      }
+    }
+    return { errors: errors, warnings: warnings, bootSig: bootSig };
+  }
+
+  function reportValidation(name, v) {
+    v.errors.forEach(function (e) { log(name + ': ' + e, 'err'); });
+    v.warnings.forEach(function (w) { log(name + ': ' + w, 'warn'); });
+  }
+
+  /* ================================================================
+     Dependency status (Setup rows)
+     ================================================================ */
+  function depStatus(d, key) {
+    if (d.source === 'local') {
+      if (!d.file) return { cls: 'bad', text: 'No file', detail: 'Choose ' + DEP_DEFS[key].file + '.' };
+      if (d.file.check.errors.length) {
+        return { cls: 'bad', text: 'Invalid', detail: d.file.name + ': ' + d.file.check.errors.join('; ') };
+      }
+      return { cls: 'ok', text: 'Local, valid', detail: d.file.name + ' · ' + formatSize(d.file.size) };
+    }
+    if (d.reach === 'ok') return { cls: 'ok', text: 'CDN reachable', detail: d.detail };
+    if (d.reach === 'fail') return { cls: 'warn', text: 'CDN unreachable', detail: d.detail + '. Will still try; or choose a local file.' };
+    return { cls: 'idle', text: 'Not checked', detail: DEP_DEFS[key].cdnPath };
+  }
+
+  function diskStatus() {
+    const d = app.disk;
+    if (d.mode === 'none') return { cls: 'idle', text: 'No disk', detail: 'BIOS only.' };
+    if (d.mode === 'local') {
+      if (!d.file) return { cls: 'bad', text: 'No file', detail: 'Choose a disk image.' };
+      if (d.file.check.errors.length) return { cls: 'bad', text: 'Invalid', detail: d.file.name + ': ' + d.file.check.errors.join('; ') };
+      return { cls: 'ok', text: 'Local, valid', detail: d.file.name + ' · ' + formatSize(d.file.size) + ' · ' + SLOT_LABELS[d.file.slot] };
+    }
+    if (d.reach === 'ok') return { cls: 'ok', text: 'CDN reachable', detail: DISK_MODES[d.mode].path + ' · ' + d.detail };
+    if (d.reach === 'fail') return { cls: 'warn', text: 'CDN unreachable', detail: d.detail + '. Will still try.' };
+    return { cls: 'idle', text: 'Not checked', detail: DISK_MODES[d.mode].path };
+  }
+
+  /* Names of required items that cannot boot: a local file that is missing or invalid. */
+  function missingList() {
+    const out = [];
+    DEP_KEYS.forEach(function (k) {
+      const d = app.dep[k];
+      if (d.source === 'local' && (!d.file || d.file.check.errors.length)) out.push(DEP_DEFS[k].file);
+    });
+    const d = app.disk;
+    if (d.mode === 'local' && (!d.file || d.file.check.errors.length)) out.push('disk image');
+    return out;
+  }
+
+  async function checkReach() {
+    $('setup-summary').textContent = 'Checking sources…';
+    for (let i = 0; i < DEP_KEYS.length; i++) {
+      const k = DEP_KEYS[i];
+      if (app.dep[k].source === 'local') continue;
+      const r = ASSET_SOURCES[k] ? await checkSources(k) : await checkCdn(DEP_DEFS[k].cdnPath);
+      app.dep[k].reach = r.ok ? 'ok' : 'fail';
+      app.dep[k].detail = r.detail;
+    }
+    if (DISK_MODES[app.disk.mode] && DISK_MODES[app.disk.mode].cdn) {
+      const r = ASSET_SOURCES['disk:' + app.disk.mode] ? await checkSources('disk:' + app.disk.mode) : await checkCdn(DISK_MODES[app.disk.mode].path);
+      app.disk.reach = r.ok ? 'ok' : 'fail';
+      app.disk.detail = r.detail;
+    }
+    log('Source check complete');
+    renderSetup();
+    renderDebug();
+  }
+
+  /* ================================================================
+     Loading: library, then each asset, then the disk
+     ================================================================ */
+  function loadScript(url) {
+    return new Promise(function (resolve, reject) {
+      const s = document.createElement('script');
+      s.src = url;
+      s.async = true;
+      const timer = setTimeout(function () {
+        s.onload = null; s.onerror = null; s.remove();
+        reject(new Error('timed out after ' + (LIB_TIMEOUT_MS / 1000) + ' s'));
+      }, LIB_TIMEOUT_MS);
+      s.onload = function () { clearTimeout(timer); resolve(); };
+      s.onerror = function () { clearTimeout(timer); s.remove(); reject(new Error('blocked or unreachable')); };
+      document.head.appendChild(s);
+    });
+  }
+
+  async function loadLibrary() {
+    const d = app.dep.library;
+    if (d.source === 'local') {
+      if (!d.file || d.file.check.errors.length) {
+        throw new BootError('library', 'The selected libv86.js is not valid.', DEP_DEFS.library.hint);
+      }
+      const url = URL.createObjectURL(new Blob([d.file.buffer.slice(0)], { type: 'text/javascript' }));
+      app.blobUrls.push(url);
+      await loadScript(url);
+      if (typeof window.V86 !== 'function') {
+        throw new BootError('library', 'The selected libv86.js did not define the V86 class.', DEP_DEFS.library.hint);
+      }
+      app.cdnBase = null;
+      if (app.dep.wasm.source !== 'local') {
+        log('Warning: a local libv86.js with a CDN WebAssembly core may be a different v86 version', 'warn');
+      }
+      return 'local file ' + d.file.name;
+    }
+    const errors = [];
+    for (let i = 0; i < CDN.length; i++) {
+      try {
+        await loadScript(CDN[i].base + DEP_DEFS.library.cdnPath);
+        if (typeof window.V86 === 'function') {
+          app.cdnBase = CDN[i].base;
+          return CDN[i].name;
+        }
+        errors.push(CDN[i].name + ': loaded, but no V86 class was defined');
+      } catch (err) {
+        errors.push(CDN[i].name + ': ' + errText(err));
+        log('libv86.js from ' + CDN[i].name + ' failed: ' + errText(err), 'warn');
+      }
+    }
+    throw new BootError('library', 'Could not load libv86.js from any source. ' + errors.join('; '),
+      'Check your network, or choose a local libv86.js in Setup.');
+  }
+
+  /* Firmware and disk images are not in the v86 npm package (it holds only build/).
+     They come from v86's source repository via jsDelivr's GitHub mirror, with copy.sh as backup. */
+  const V86_REPO = 'https://cdn.jsdelivr.net/gh/copy/v86@master/';
+  const ASSET_SOURCES = {
+    // All jsDelivr (allows downloads from any page). The two npm copies have the same sizes as the repository files.
+    bios: [{ name: 'jsDelivr: v86 repository', url: V86_REPO + 'bios/seabios.bin' },
+           { name: 'jsDelivr: v86-system package', url: 'https://cdn.jsdelivr.net/npm/v86-system@0.5.0/assets/seabios.bin' },
+           { name: 'jsDelivr: @aptre/v86 package', url: 'https://cdn.jsdelivr.net/npm/@aptre/v86@0.6.10/bios/seabios.bin' }],
+    vga: [{ name: 'jsDelivr: v86 repository', url: V86_REPO + 'bios/vgabios.bin' },
+          { name: 'jsDelivr: v86-system package', url: 'https://cdn.jsdelivr.net/npm/v86-system@0.5.0/assets/vgabios.bin' },
+          { name: 'jsDelivr: @aptre/v86 package', url: 'https://cdn.jsdelivr.net/npm/@aptre/v86@0.6.10/bios/vgabios.bin' }],
+  };
+  // Every preset image: copy.sh first (worked for kolibri.img), then v86's image host i.copy.sh.
+  Object.keys(DISK_MODES).forEach(function (k) {
+    const f = DISK_MODES[k].file;
+    if (!f) return;
+    // jsDelivr mirrors v86's image repository (copy/images) and allows downloads from any page; copy.sh may not.
+    const mirror = DISK_MODES[k].mirrored
+      ? [{ name: 'jsDelivr (v86 image repository)', url: 'https://cdn.jsdelivr.net/gh/copy/images@master/' + f }] : [];
+    ASSET_SOURCES['disk:' + k] = mirror.concat([{ name: 'copy.sh', url: 'https://copy.sh/v86/images/' + f },
+                                  { name: 'i.copy.sh', url: 'https://i.copy.sh/' + f }]);
+  });
+  ASSET_SOURCES['disk:kolibri'].push({ name: 'jsDelivr (old package path)', url: 'https://cdn.jsdelivr.net/npm/v86/images/kolibri.img' });
+  /* Sizes of the files in v86's repository (checked 2026-12-08), used to spot an old or wrong build. */
+  const EXPECTED_SIZE = { bios: 131072, vga: 36352 };
+
+  async function fetchFrom(cacheKey, stageId, label) {
+    const sources = ASSET_SOURCES[cacheKey];
+    if (app.cache[cacheKey]) {
+      log(label + ': using the copy already downloaded this session');
+      return app.cache[cacheKey].slice(0);
+    }
+    let lastErr = null;
+    for (let i = 0; i < sources.length; i++) {
+      try {
+        const buf = await fetchBytes(sources[i].url, function (got, total) { showProgress(label, got, total); });
+        app.cache[cacheKey] = buf;
+        log(label + ' downloaded from ' + sources[i].name + ' (' + formatSize(buf.byteLength) + ', ' + buf.byteLength + ' bytes)');
+        return buf.slice(0);
+      } catch (err) {
+        lastErr = err;
+        log(label + ' from ' + sources[i].name + ' failed: ' + errText(err), 'warn');
+      }
+    }
+    throw new BootError(stageId, label + ' could not be downloaded (' + errText(lastErr) + ').',
+      (function () {
+        const direct = sources.find(function (s) { return s.name === 'copy.sh'; });
+        if (stageId === 'disk' && direct) {
+          log('Download it yourself: ' + direct.url, 'warn');
+          return 'The host likely blocks downloads from other pages. Open ' + direct.url +
+            ' in a new tab to save the file, then choose it in Setup → Local file.';
+        }
+        return 'Check your network, or choose a local copy of this file in Setup.';
+      })());
+  }
+
+  async function checkSources(cacheKey) {
+    const sources = ASSET_SOURCES[cacheKey];
+    let last = 'no source';
+    for (let i = 0; i < sources.length; i++) {
+      const r = await headOk(sources[i].url);
+      if (r.ok) return { ok: true, detail: sources[i].name + ' ' + r.detail };
+      last = sources[i].name + ': ' + r.detail;
+    }
+    return { ok: false, detail: last };
+  }
+
+  function getAsset(key) {
+    const d = app.dep[key];
+    if (d.source === 'local') {
+      if (!d.file) return Promise.reject(new BootError(key, DEP_DEFS[key].file + ' is not selected.', DEP_DEFS[key].hint));
+      return Promise.resolve(d.file.buffer.slice(0));
+    }
+    if (ASSET_SOURCES[key]) return fetchFrom(key, key, DEP_DEFS[key].file);
+    // The WebAssembly core must come from the same host (same v86 version) as libv86.js.
+    return fetchCdn(key, DEP_DEFS[key].cdnPath, key, DEP_DEFS[key].file, key === 'wasm');
+  }
+
+  async function loadAsset(key, gen) {
+    const def = DEP_DEFS[key];
+    activate(key, 'loading ' + def.file);
+    const bytes = await getAsset(key);
+    if (!alive(gen)) throw STALE;
+    const v = validateBytes(key, bytes, null);
+    if (EXPECTED_SIZE[key] && bytes.byteLength !== EXPECTED_SIZE[key]) {
+      v.warnings.push('size is ' + bytes.byteLength + ' bytes; the file in v86\x27s repository is ' + EXPECTED_SIZE[key] +
+        ' bytes, so this may be a different build that does not match the emulator');
+    }
+    reportValidation(def.file, v);
+    if (v.errors.length) {
+      throw new BootError(key, def.file + ' is invalid: ' + v.errors.join('; '), def.hint);
+    }
+    const src = app.dep[key].source === 'local' ? 'local file' : 'CDN';
+    app.info[key] = { name: def.file, source: src, size: bytes.byteLength, valid: true, warnings: v.warnings.length };
+    finish(key, formatSize(bytes.byteLength) + ' · ' + src);
+    return bytes;
+  }
+
+  function effectiveSlot(name, size) {
+    if (app.disk.slot !== 'auto') return app.disk.slot;
+    return slotFor(name, size);
+  }
+
+  async function loadDisk(gen) {
+    const d = app.disk;
+    if (d.mode === 'none') {
+      setStage('disk', 'skip', 'none (BIOS only)');
+      app.info.disk = null;
+      return null;
+    }
+    activate('disk', 'loading disk image');
+    let bytes;
+    let slot;
+    let name;
+    if (d.mode === 'local') {
+      if (!d.file || d.file.check.errors.length) {
+        throw new BootError('disk', 'No valid disk image is selected.', 'Choose a disk image in Setup.');
+      }
+      bytes = d.file.buffer.slice(0);
+      slot = d.file.slot;
+      name = d.file.name;
+    } else {
+      const preset = DISK_MODES[d.mode];
+      bytes = ASSET_SOURCES['disk:' + d.mode]
+        ? await fetchFrom('disk:' + d.mode, 'disk', shortName(preset.path))
+        : await fetchCdn('disk:' + d.mode, preset.path, 'disk', shortName(preset.path));
+      slot = preset.slot;
+      name = shortName(preset.path);
+    }
+    if (!alive(gen)) throw STALE;
+    const v = validateBytes('disk', bytes, slot);
+    reportValidation(name, v);
+    if (v.errors.length) {
+      throw new BootError('disk', name + ' cannot be attached as ' + SLOT_LABELS[slot] + ': ' + v.errors.join('; '),
+        'Choose another image, or change "Attach" in Setup.');
+    }
+    app.info.disk = { name: name, size: bytes.byteLength, slot: slot, bootSig: v.bootSig };
+    finish('disk', name + ' · ' + formatSize(bytes.byteLength) + ' · ' + SLOT_LABELS[slot]);
+    return { buffer: bytes, slot: slot };
+  }
+
+  /* ================================================================
+     Watchdog, probe and emulator lifecycle
+     ================================================================ */
+  /* Called when v86's startup fails or stalls. If the network card was on, retry once without it.
+     Returns true when a retry was started. With a message, reports the failure if no retry happens. */
+  /* ================================================================
+     Memory presets (RAM and VGA tiers) and out-of-memory reporting
+     ================================================================ */
+  const MEM_TIERS = [
+    { name: 'DOS / Windows 3.1', ram: 32, vga: 8 },
+    { name: 'Windows 95', ram: 128, vga: 16 },
+    { name: 'Windows 98 / ME', ram: 256, vga: 32 },
+    { name: 'Windows 2000 / XP / ReactOS', ram: 1024, vga: 64 },
+    { name: 'Heavy / Max', ram: 2048, vga: 64 }
+  ];
+  const RAM_MIN = 16;
+  const RAM_MAX = 2048;
+  function clampRam(v) {
+    const n = Math.round(Number(v));
+    return isFinite(n) ? Math.min(RAM_MAX, Math.max(RAM_MIN, n)) : 64;
+  }
+  function memText(ram, vga) { return (ram >= 1024 ? (ram / 1024) + ' GB' : ram + ' MB') + ' RAM · ' + vga + ' MB VGA'; }
+  function renderTiers() {
+    const box = $('mem-tiers');
+    box.textContent = '';
+    MEM_TIERS.forEach(function (t) {
+      const b = el('button', settings.ram === t.ram && settings.vga === t.vga ? 'on' : '');
+      b.type = 'button';
+      b.appendChild(document.createTextNode(t.name));
+      b.appendChild(el('small', '', memText(t.ram, t.vga)));
+      b.addEventListener('click', function () { setMemory(t.ram, t.vga, t.name); });
+      box.appendChild(b);
+    });
+  }
+  function memWarning() {
+    const w = $('mem-warn');
+    let text = '';
+    if (settings.ram >= 1024) {
+      text = 'Large memory: the browser must reserve ' + memText(settings.ram, settings.vga) +
+        ' at power-on. A 64-bit desktop browser with free memory works best; phones and busy tabs may refuse. ' +
+        'If it does, the screen will say so — then pick a smaller preset.';
+      if (navigator.deviceMemory && settings.ram > navigator.deviceMemory * 1024 / 2) {
+        text += ' This device reports about ' + navigator.deviceMemory + ' GB of memory in total.';
+      }
+    }
+    w.textContent = text;
+    w.hidden = !text;
+  }
+  function setMemory(ram, vga, label) {
+    settings.ram = clampRam(ram);
+    if (VGA_CHOICES.indexOf(vga) !== -1) settings.vga = vga;
+    saveSettings();
+    syncSettings();
+    log((label ? label + ' preset: ' : 'Memory: ') + memText(settings.ram, settings.vga) + ' (applies on next power-on)');
+  }
+  function updateMemReadout() {
+    const el2 = $('tb-mem');
+    if (el2) el2.textContent = memText(settings.ram, settings.vga);
+  }
+  function isMemoryError(err) {
+    return /out of memory|memory|allocat|RangeError|array buffer/i.test(errText(err) + ' ' + (err && err.name || ''));
+  }
+  function memoryFail(gen, err) {
+    fail(gen, 'construct', 'The browser could not reserve ' + memText(app.info.ramMb || settings.ram, settings.vga) +
+      ' for the virtual machine (' + errText(err) + ').',
+      'Press Memory and pick a smaller preset, close other tabs, or use a 64-bit desktop browser.');
+  }
+
+  function startupFailed(message) {
+    if (settings.net !== 'off' && !app.noNetThisRun && !app.info.flags.loaded) {
+      log((message || 'v86 did not finish starting') + '. Retrying once with the network off.', 'warn');
+      app.noNetThisRun = true;
+      const gen = app.gen;
+      setTimeout(function () {
+        if (app.gen !== gen) return;
+        powerOff();
+        powerOn();
+      }, 0);
+      return true;
+    }
+    if (message) {
+      fail(app.gen, 'construct', message,
+        'Send this error and the debug log. If the network is on, try Settings → Network → Off.');
+    }
+    return false;
+  }
+
+  function armWatch(gen, ms, message, stageId) {
+    clearWatch();
+    app.watch = setTimeout(function () {
+      app.watch = null;
+      if (alive(gen) && app.power === 'starting' && startupFailed('')) return;
+      if (alive(gen) && app.power === 'starting') fail(gen, stageId, message.main + ' Events so far: loaded ' + yn(app.info.flags.loaded) + ', ready ' + yn(app.info.flags.ready) + ', started ' + yn(app.info.flags.started) + ', download-progress events ' + app.info.flags.progress + '.', message.hint);
+    }, ms);
+  }
+  function clearWatch() {
+    if (app.watch) { clearTimeout(app.watch); app.watch = null; }
+  }
+  function stopProbe() {
+    if (app.probe) { clearInterval(app.probe); app.probe = null; }
+  }
+
+  function resetScreenDom() {
+    // The layout from v86's documentation: a text div first, then a hidden canvas.
+    const box = $('screen_container');
+    box.textContent = '';
+    const text = document.createElement('div');
+    text.style.cssText = 'white-space: pre; font: 16px/16px Consolas, "Courier New", monospace;';
+    box.appendChild(text);
+    const canvas = document.createElement('canvas');
+    canvas.style.display = 'none';
+    box.appendChild(canvas);
+  }
+
+  /* Destroys the current emulator and frees blob URLs. Does not change the generation. */
+  function teardownEmu() {
+    if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+    tmShow(false);
+    clearWatch();
+    stopProbe();
+    releaseAllKeys(true);
+    const emu = app.emu;
+    app.emu = null;
+    if (emu) {
+      try {
+        // v86's destroy() calls this.v86.destroy(), which throws if its startup never finished.
+        const r = typeof emu.destroy === 'function' && emu.v86 ? emu.destroy()
+          : (typeof emu.stop === 'function' && emu.v86 ? emu.stop() : null);
+        if (r && typeof r.catch === 'function') r.catch(function (err) { log('Cleanup: ' + errText(err), 'warn'); });
+      } catch (err) {
+        log('Cleanup: ' + errText(err), 'warn');
+      }
+    }
+    app.blobUrls.forEach(function (u) { URL.revokeObjectURL(u); });
+    app.blobUrls = [];
+    resetScreenDom();
+  }
+
+  function fail(gen, stageId, message, hint) {
+    if (!alive(gen)) return;
+    app.noNetThisRun = false;
+    teardownEmu();
+    setStage(stageId, 'fail', message);
+    app.errors.push({ stage: stageId, message: message, hint: hint || '', at: new Date().toLocaleTimeString() });
+    log(message, 'err');
+    if (hint) log('Hint: ' + hint, 'warn');
+    setPower('error');
+    showOverlay('error', 'Could not start',
+      message + (hint ? '\n' + hint : ''),
+      [{ label: 'Setup', fn: openSetup }, { label: 'Try again', fn: powerOn, primary: true }], true);
+    renderDebug();
+  }
+
+  function markRunning(gen, reason) {
+    if (!alive(gen) || app.power !== 'starting') return;
+    if (app.noNetThisRun) log('Started without the network card. If this keeps happening, set Settings → Network → Off.', 'warn');
+    app.noNetThisRun = false;
+    clearWatch();
+    app.runStart = Date.now();
+    app.outputWarned = false;
+    setPower('running');
+    hideOverlay();
+    log('CPU running (' + reason + ')');
+    showHint(app.disk.mode === 'kolibri'
+      ? 'Click the screen to use the mouse. Esc to release.'
+      : 'Click the screen to use the mouse. Esc to release.');
+    updateStagesFromSignals();
+  }
+
+  /* Stage states follow what the emulator actually produced. */
+  function updateStagesFromSignals() {
+    const fw = app.writes > 0 || app.serial.bytes > 0;
+    if (fw) setStage('firmware', 'done', app.writes + ' screen writes, ' + app.serial.bytes + ' serial bytes');
+    else if (app.power === 'running') setStage('firmware', 'active', 'CPU running; no output yet');
+    if (app.osGraphics) setStage('guest', 'done', 'graphics mode active');
+    else if (app.bootFailed) setStage('guest', 'fail', 'boot failed');
+    else if (fw) setStage('guest', 'active', 'waiting for the guest OS');
+    if (!$('overlay').hidden) renderOverlaySteps();
+  }
+
+  /* Reads what the firmware has put on screen. */
+  /* ================================================================
+     Own text-mode screen, built from screen-put-char events.
+     Shown when v86's text display stays blank while the guest writes text.
+     ================================================================ */
+  const CP437_HIGH = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ';
+  const CGA = ['#000000', '#0000aa', '#00aa00', '#00aaaa', '#aa0000', '#aa00aa', '#aa5500', '#aaaaaa',
+               '#555555', '#5555ff', '#55ff55', '#55ffff', '#ff5555', '#ff55ff', '#ffff55', '#ffffff'];
+  const tm = { cols: 80, rows: 25, cells: null, dirty: false, shown: false, events: 0, lastDump: '' };
+
+  function tmReset(cols, rows) {
+    tm.cols = cols || 80;
+    tm.rows = rows || 25;
+    tm.cells = new Array(tm.cols * tm.rows);
+    for (let i = 0; i < tm.cells.length; i++) tm.cells[i] = { c: 32, bg: 0, fg: 7 };
+    tm.dirty = true;
+  }
+
+  function cp437(code) {
+    if (code >= 32 && code < 127) return String.fromCharCode(code);
+    if (code >= 128 && code < 256) return CP437_HIGH.charAt(code - 128) || '?';
+    return ' ';
+  }
+
+  /* Colours arrive as a palette index (0-15) in some v86 versions and as 0xRRGGBB in others. */
+  function tmColor(v, fallback) {
+    if (typeof v !== 'number' || !isFinite(v)) return fallback;
+    if (v >= 0 && v < 16) return CGA[v];
+    return '#' + ('000000' + (v & 0xffffff).toString(16)).slice(-6);
+  }
+
+  function tmPut(ev) {
+    tm.events += 1;
+    if (tm.events <= 3) log('Event: screen-put-char ' + summarize(ev));
+    if (!ev || typeof ev.length !== 'number' || ev.length < 3) return;
+    const row = ev[0] | 0;
+    const col = ev[1] | 0;
+    if (!tm.cells) tmReset(80, 25);
+    if (row < 0 || col < 0 || row >= tm.rows || col >= tm.cols) return;
+    tm.cells[row * tm.cols + col] = { c: ev[2] | 0, bg: ev[3], fg: ev[4] };
+    tm.dirty = true;
+  }
+
+  function tmText() {
+    if (!tm.cells) return '';
+    const lines = [];
+    for (let r = 0; r < tm.rows; r++) {
+      let s = '';
+      for (let c = 0; c < tm.cols; c++) s += cp437(tm.cells[r * tm.cols + c].c);
+      lines.push(s.replace(/\s+$/, ''));
+    }
+    return lines.join('\n');
+  }
+
+  function tmRender() {
+    const view = $('tm-view');
+    if (!tm.cells || !tm.shown) return;
+    if (!tm.dirty) return;
+    tm.dirty = false;
+    const frag = document.createDocumentFragment();
+    for (let r = 0; r < tm.rows; r++) {
+      let run = '';
+      let runBg = null;
+      let runFg = null;
+      const flush = function () {
+        if (!run) return;
+        const sp = document.createElement('span');
+        sp.style.background = runBg;
+        sp.style.color = runFg;
+        sp.textContent = run;
+        frag.appendChild(sp);
+        run = '';
+      };
+      for (let c = 0; c < tm.cols; c++) {
+        const cell = tm.cells[r * tm.cols + c];
+        const bg = tmColor(cell.bg, '#000000');
+        let fg = tmColor(cell.fg, '#aaaaaa');
+        if (fg === bg) fg = bg === '#aaaaaa' ? '#000000' : '#aaaaaa'; // keep text readable
+        if (bg !== runBg || fg !== runFg) { flush(); runBg = bg; runFg = fg; }
+        run += cp437(cell.c);
+      }
+      flush();
+      if (r < tm.rows - 1) frag.appendChild(document.createTextNode('\n'));
+    }
+    view.textContent = '';
+    view.appendChild(frag);
+  }
+
+  function tmShow(on, reason) {
+    if (tm.shown === on) return;
+    tm.shown = on;
+    $('tm-view').hidden = !on;
+    if (on) {
+      tm.dirty = true;
+      log('Showing the decoded text screen: ' + reason, 'warn');
+      tmRender();
+    }
+  }
+
+  /* Called by the probe: logs the decoded screen and decides whether to show it. */
+  function tmCheck(domText) {
+    if (app.osGraphics) { tmShow(false); return; }
+    const text = tmText();
+    const visible = text.replace(/\s+/g, ' ').trim();
+    if (visible && visible !== tm.lastDump) {
+      tm.lastDump = visible;
+      log('Decoded screen: ' + visible.slice(0, 200));
+    }
+    if (visible && !domText) tmShow(true, 'v86\'s own text display is blank, but the guest wrote text.');
+    tmRender();
+  }
+
+  function readScreen() {
+    const canvas = $('screen_container').querySelector('canvas');
+    const graphics = !!(canvas && getComputedStyle(canvas).display !== 'none' && canvas.width > 0);
+    const textEl = $('screen_container').querySelector(':scope > div');
+    const text = textEl && textEl.textContent ? textEl.textContent.trim() : '';
+    let label;
+    if (graphics) label = 'graphics ' + canvas.width + '×' + canvas.height;
+    else if (text.length) label = 'text, ' + text.length + ' characters';
+    else if (app.writes > 0) label = app.writes + ' writes, nothing shown';
+    else label = 'no output yet';
+    return { graphics: graphics, text: text, bootFail: BOOT_FAIL_RE.test(text), hasOutput: graphics || text.length > 0 || app.writes > 0, label: label };
+  }
+
+  /* Scales the guest canvas to fit the display area. Uses the canvas's real size, so any resolution works. */
+  function fitCanvas() {
+    const box = $('screen_container');
+    const canvas = box.querySelector('canvas');
+    if (!canvas || !canvas.width || !canvas.height || canvas.style.display === 'none') return;
+    const k = Math.min(box.clientWidth / canvas.width, box.clientHeight / canvas.height);
+    const scale = k > 0 && isFinite(k) ? k : 1;
+    canvas.style.width = Math.floor(canvas.width * scale) + 'px';
+    canvas.style.height = Math.floor(canvas.height * scale) + 'px';
+  }
+
+  /* Reads v86 internals (not a published API; every read is guarded). */
+  const cpuDiag = { lastIc: null, lastAt: 0, logs: 0, lastKey: '', kicked: false };
+  function cpuCheck() {
+    const emu = app.emu;
+    if (!emu) return;
+    const now = Date.now();
+    if (now - cpuDiag.lastAt < 2000) return;
+    const dt = cpuDiag.lastAt ? (now - cpuDiag.lastAt) / 1000 : 0;
+    cpuDiag.lastAt = now;
+    const cpu = emu.v86 && emu.v86.cpu;
+    let running = 'unknown';
+    try { if (typeof emu.is_running === 'function') running = yn(emu.is_running()); } catch (e) { /* ignore */ }
+    let ic = null;
+    try {
+      if (cpu && typeof cpu.get_instruction_counter === 'function') ic = cpu.get_instruction_counter() >>> 0;
+      else if (cpu && cpu.instruction_counter && cpu.instruction_counter.length) ic = cpu.instruction_counter[0] >>> 0;
+    } catch (e) { /* ignore */ }
+    let rate = 'not available';
+    if (ic !== null && cpuDiag.lastIc !== null && dt > 0) {
+      const delta = (ic - cpuDiag.lastIc) >>> 0;
+      // Same fix as a manual Pause and Resume, which brought the CPU from about 60k to millions of instructions/s.
+      if (app.power === 'running' && !cpuDiag.kicked && delta / dt < 1000000) {
+        cpuDiag.kicked = true;
+        log('CPU is running slowly (' + Math.round(delta / dt / 1000) + 'k instructions/s); restarting its run loop once', 'warn');
+        app.kicking = true;
+        try {
+          Promise.resolve(emu.stop())
+            .then(function () { if (app.emu === emu) return emu.run(); })
+            .catch(function (err) { log('Run loop restart failed: ' + errText(err), 'err'); })
+            .then(function () { setTimeout(function () { app.kicking = false; }, 500); });
+        } catch (err) {
+          app.kicking = false;
+          log('Run loop restart failed: ' + errText(err), 'err');
+        }
+      }
+      rate = delta === 0 ? 'STOPPED (0 instructions)' : Math.round(delta / dt / 1000) + 'k instructions/s';
+    } else if (ic !== null) {
+      rate = 'counter ' + ic;
+    }
+    cpuDiag.lastIc = ic;
+    let vga = 'not available';
+    try {
+      const g = cpu.devices.vga;
+      vga = g.graphical_mode
+        ? 'graphics ' + g.screen_width + '×' + g.screen_height + (g.svga_enabled ? ' (SVGA)' : '')
+        : 'text ' + (g.max_cols || '?') + '×' + (g.max_rows || '?');
+    } catch (e) { /* ignore */ }
+    const box = $('screen_container');
+    const textEl = box.querySelector(':scope > div');
+    const canvas = box.querySelector('canvas');
+    const sample = textEl ? textEl.textContent.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+    const dom = 'text rows ' + (textEl ? textEl.children.length : 0) + (sample ? ' "' + sample + '"' : ' (blank)') +
+      ', canvas ' + (canvas ? getComputedStyle(canvas).display + ' ' + canvas.width + '×' + canvas.height : 'missing');
+    app.info.cpu = 'running ' + running + ' · ' + rate + ' · VGA ' + vga;
+    const key = running + vga + dom + (rate.indexOf('STOPPED') === 0);
+    if (cpuDiag.logs < 6 || key !== cpuDiag.lastKey) {
+      cpuDiag.logs += 1;
+      cpuDiag.lastKey = key;
+      log('CPU check: ' + app.info.cpu + ' · display: ' + dom, rate.indexOf('STOPPED') === 0 ? 'warn' : null);
+    }
+  }
+
+  function startProbe(gen) {
+    stopProbe();
+    app.probe = setInterval(function () {
+      if (!alive(gen) || !app.emu) { stopProbe(); return; }
+      fitCanvas();
+      const s = readScreen();
+      if (s.label !== app.lastLabel) {
+        app.lastLabel = s.label;
+        if (s.text) log('Screen text: ' + s.text.replace(/\s+/g, ' ').slice(0, 160));
+        log('Display: ' + s.label, s.hasOutput ? null : 'warn');
+      }
+      app.info.display = s.label;
+      if (s.hasOutput && app.power === 'starting') markRunning(gen, 'display output');
+      if (s.graphics) app.osGraphics = true;
+      tmCheck(s.text);
+      cpuCheck();
+      if (s.bootFail && !app.bootFailed && app.power !== 'off') {
+        app.bootFailed = true;
+        const msg = app.info.disk
+          ? 'The firmware reported a boot failure. ' + app.info.disk.name + ' did not boot as ' + SLOT_LABELS[app.info.disk.slot] + '.'
+          : 'The firmware found no bootable device: no disk is attached.';
+        log(msg, 'err');
+        showOverlay('warn', 'Boot failed', msg,
+          [{ label: 'Restart', fn: restartVM, primary: true }, { label: 'Dismiss', fn: hideOverlay }], false);
+      }
+      if (app.power === 'running' && !s.hasOutput && !app.outputWarned && Date.now() - app.runStart > OUTPUT_WAIT_MS) {
+        app.outputWarned = true;
+        const msg = app.serial.bytes > 0
+          ? 'The firmware printed to the serial port but nothing reached the screen. The display path or VGA BIOS is the likely cause.'
+          : 'The CPU runs, but the firmware wrote nothing to the screen or serial port in 30 s. Check the BIOS and VGA BIOS rows.';
+        log(msg, 'warn');
+        showOverlay('warn', 'No output from the firmware', msg,
+          [{ label: 'Restart', fn: restartVM, primary: true }, { label: 'Dismiss', fn: hideOverlay }], false);
+      }
+      updateStagesFromSignals();
+      renderDebug();
+    }, PROBE_MS);
+  }
+
+  /* ================================================================
+     Emulator events
+     ================================================================ */
+  function summarize(ev) {
+    try {
+      const s = JSON.stringify(ev);
+      return s && s.length > 120 ? s.slice(0, 120) + '…' : String(s);
+    } catch (err) { return String(ev); }
+  }
+
+  function onSerialByte(gen, code) {
+    const b = Number(code);
+    if (!isFinite(b)) return;
+    app.serial.bytes += 1;
+    if (b === 10 || b === 13) {
+      const line = app.serial.line.replace(/\s+$/, '');
+      app.serial.line = '';
+      if (line.length) log('Serial: ' + line);
+    } else {
+      app.serial.line += String.fromCharCode(b & 0xff);
+      if (app.serial.line.length >= SERIAL_LINE_MAX) {
+        log('Serial: ' + app.serial.line);
+        app.serial.line = '';
+      }
+    }
+    if (app.power === 'starting') markRunning(gen, 'serial output');
+  }
+
+  /* Starts the CPU only once v86 has reported both ready and loaded.
+     With autostart the CPU ran at about 60k instructions/s until a stop and run. */
+  function startCpuWhenLoaded(emu, gen) {
+    const f = app.info.flags;
+    if (f.runIssued || !alive(gen) || app.emu !== emu) return;
+    if (!(f.ready && f.loaded)) return;
+    f.runIssued = true;
+    log('Emulator ready and loaded; starting the CPU');
+    try { callEmu('Run', function () { return emu.run(); }); } catch (err) { /* logged by callEmu */ }
+  }
+
+  function attachListeners(emu, gen) {
+    const live = function () { return alive(gen) && app.emu === emu; };
+    const on = function (name, fn) {
+      try {
+        emu.add_listener(name, function (ev) { if (live()) fn(ev); });
+      } catch (err) {
+        log('Could not subscribe to ' + name + ': ' + errText(err), 'warn');
+      }
+    };
+    on('download-progress', function (ev) {
+      app.info.flags.progress += 1;
+      if (app.info.flags.progress <= 3) log('Event: download-progress ' + summarize(ev));
+    });
+    on('emulator-loaded', function () {
+      app.info.flags.loaded = true;
+      log('Event: emulator-loaded');
+      startCpuWhenLoaded(emu, gen);
+      renderDebug();
+    });
+    on('emulator-ready', function () {
+      app.info.flags.ready = true;
+      log('Event: emulator-ready (the CPU may not have started yet)');
+      startCpuWhenLoaded(emu, gen);
+      // If loaded never arrives, start anyway after 3 s.
+      setTimeout(function () {
+        if (!app.info.flags.loaded && alive(gen) && app.emu === emu) {
+          log('emulator-loaded did not arrive within 3 s; starting the CPU anyway', 'warn');
+          app.info.flags.loaded = true;
+          startCpuWhenLoaded(emu, gen);
+        }
+      }, 3000);
+      renderDebug();
+    });
+    on('emulator-started', function () {
+      app.info.flags.started = true;
+      log('Event: emulator-started');
+      markRunning(gen, 'emulator-started');
+    });
+    on('emulator-stopped', function () {
+      if (app.kicking) return; // our own stop and run, not a pause
+      if (app.power === 'running') {
+        setPower('paused');
+        log('Event: emulator-stopped');
+      }
+    });
+    on('download-error', function (ev) {
+      fail(gen, 'construct', 'The emulator could not download ' + summarize(ev) + '.',
+        'Choose local copies of the firmware and WebAssembly files in Setup.');
+    });
+    on('screen-put-char', function (ev) {
+      app.writes += 1;
+      tmPut(ev);
+      if (app.power === 'starting') markRunning(gen, 'screen write');
+    });
+    on('screen-set-size', function (ev) {
+      app.sizeEvents += 1;
+      if (app.sizeEvents <= 3) log('Event: screen-set-size ' + summarize(ev));
+      if (ev && ev.length >= 2 && ev[0] > 0 && ev[0] <= 200 && ev[1] > 0 && ev[1] <= 100) tmReset(ev[0], ev[1]);
+      if (app.power === 'starting') markRunning(gen, 'screen mode set');
+    });
+    on('screen-set-mode', function (graphical) {
+      log('Event: screen-set-mode ' + (graphical ? 'graphics' : 'text'));
+      app.osGraphics = !!graphical;
+      if (graphical) tmShow(false);
+      setTimeout(fitCanvas, 50);
+    });
+    on('serial0-output-byte', function (ev) { onSerialByte(gen, ev); });
+  }
+
+  /* ================================================================
+     Power on: library, assets, disk, construct
+     ================================================================ */
+  function resetRunState() {
+    cpuDiag.lastIc = null; cpuDiag.lastAt = 0; cpuDiag.logs = 0; cpuDiag.lastKey = ''; cpuDiag.kicked = false;
+    tmReset(80, 25);
+    tm.events = 0;
+    tm.lastDump = '';
+    tmShow(false);
+    app.errors = [];
+    app.writes = 0;
+    app.serial = { bytes: 0, line: '' };
+    app.lastLabel = '';
+    app.osGraphics = false;
+    app.bootFailed = false;
+    app.outputWarned = false;
+    app.sizeEvents = 0;
+    app.info = {
+      ramMb: 0, vgaMb: 0, library: null, wasm: null, bios: null, vga: null, disk: null,
+      display: 'no output yet', flags: { loaded: false, ready: false, started: false, progress: 0, runIssued: false }
+    };
+  }
+
+  async function powerOn() {
+    if (game.frame) { game.frame.remove(); game.frame = null; $('game-exit').hidden = true; }
+    if (app.power === 'starting' || app.power === 'running' || app.power === 'paused') return;
+    const resume = app.resume;
+    app.resume = null;
+    if (!resume) app.libId = null;
+    const missing = resume ? [] : missingList();
+    if (missing.length) {
+      log('Cannot start: ' + missing.join(', ') + ' is missing or invalid.', 'err');
+      openSetup('Select or fix: ' + missing.join(', ') + '.');
+      return;
+    }
+    const gen = ++app.gen;
+    teardownEmu();
+    resetRunState();
+    resetStages();
+    // Big systems need more memory: presets say so; for your own file, go by its size.
+    const ownSize = app.disk.mode === 'local' && app.disk.file ? app.disk.file.size : 0;
+    const presetRam = (DISK_MODES[app.disk.mode] && DISK_MODES[app.disk.mode].ram) ||
+      (ownSize > 200 * MB ? 512 : ownSize > 20 * MB ? 256 : 0);
+    const ramMb = resume ? resume.item.ramMb : Math.max(settings.ram, presetRam);
+    const vgaMb = resume ? resume.item.vga : settings.vga;
+    app.info.ramMb = ramMb;
+    app.info.vgaMb = vgaMb;
+    setPower('starting');
+    showOverlay('busy', 'Starting virtual machine', 'Preparing…', [{ label: 'Cancel', fn: powerOff }], true);
+    if (!resume && ramMb > settings.ram) log((app.disk.mode === 'local' && app.disk.file ? app.disk.file.name : DISK_MODES[app.disk.mode].label) + ' needs at least ' + presetRam + ' MB RAM; using ' + ramMb + ' MB for this run', 'warn');
+    log('Power on: ' + ramMb + ' MB RAM, ' + vgaMb + ' MB VGA memory');
+    $('tb-vm').textContent = app.disk.mode === 'local' && app.disk.file ? app.disk.file.name
+      : (DISK_MODES[app.disk.mode] ? DISK_MODES[app.disk.mode].label : 'No disk');
+    if (resume) $('tb-vm').textContent = resume.item.name;
+    if (ramMb >= 1024) log('Reserving ' + memText(ramMb, settings.vga) + '; this can take a moment and may be refused on low-memory devices', 'warn');
+    renderDebug();
+
+    try {
+      activate('library', 'loading');
+      const libSource = await loadLibrary();
+      if (!alive(gen)) return;
+      finish('library', libSource);
+      app.info.library = { name: DEP_DEFS.library.file, source: app.dep.library.source, valid: true };
+
+      const wasm = await loadAsset('wasm', gen);
+      if (!alive(gen)) return;
+      const bios = await loadAsset('bios', gen);
+      if (!alive(gen)) return;
+      const vgaBios = await loadAsset('vga', gen);
+      if (!alive(gen)) return;
+
+      const disk = resume ? null : await loadDisk(gen);
+      if (resume) setStage('disk', 'done', 'restored from the Library');
+      if (!alive(gen)) return;
+
+      activate('construct', 'creating the emulator');
+      let wasmUrl;
+      if (app.dep.wasm.source === 'cdn' && app.cdnBase) {
+        wasmUrl = app.cdnBase + DEP_DEFS.wasm.cdnPath;
+        log('WebAssembly core: passed to v86 from the validated download (' + wasmUrl + ')');
+      } else {
+        wasmUrl = URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' }));
+        app.blobUrls.push(wasmUrl);
+      }
+      const cfg = {
+        wasm_path: wasmUrl,
+        memory_size: ramMb * MB,
+        vga_memory_size: vgaMb * MB,
+        screen: { container: $('screen_container') },
+        bios: { buffer: bios },
+        vga_bios: { buffer: vgaBios },
+        autostart: false, // started by startCpuWhenLoaded()
+        disable_keyboard: true,
+        disable_speaker: true,
+        // Instantiate the core from the bytes already downloaded and validated, so v86 fetches nothing itself
+        // and a failure is reported instead of hanging silently.
+        wasm_fn: async function (env) {
+          try {
+            const result = await WebAssembly.instantiate(wasm, env);
+            log('WebAssembly core instantiated');
+            return result.instance.exports;
+          } catch (err) {
+            if (isMemoryError(err)) { memoryFail(gen, err); throw err; }
+            fail(gen, 'wasm', 'The WebAssembly core could not start: ' + errText(err),
+              'libv86.js and v86.wasm must come from the same v86 version. Reload the page to download both again.');
+            throw err;
+          }
+        }
+      };
+      if (disk) cfg[disk.slot] = { buffer: disk.buffer };
+      // Installers need a hard disk to install onto: attach an empty one (kept in memory only).
+      const bootMode = DISK_MODES[app.disk.mode];
+      // CD images are usually installers: give them an empty hard disk (size from Settings).
+      const blankMb = (bootMode && bootMode.blankHd) || (disk && disk.slot === 'cdrom' ? settings.blankHd : 0);
+      if (blankMb && !(disk && disk.slot === 'hda')) {
+        cfg.hda = { buffer: new ArrayBuffer(blankMb * MB) };
+        log('Attached an empty ' + blankMb + ' MB hard disk for installing. It is kept while the VM restarts, and lost on power off.');
+      }
+      if (settings.net === 'fetch' && app.noNetThisRun) {
+        log('Network left off for this start (retry after a failed start with the network on)', 'warn');
+      } else if (settings.net === 'fetch') {
+        cfg.net_device = { type: 'ne2k', relay_url: 'fetch' };
+        log('Network: NE2000 card, browser fetch backend (HTTP requests go through your browser)');
+      }
+      if (settings.net === 'relay') {
+        cfg.net_device = { type: 'ne2k', relay_url: 'wss://relay.widgetry.org/' };
+        log('Network: NE2000 card via wss://relay.widgetry.org/ (public relay, limited bandwidth)');
+      }
+
+      if (resume) {
+        // Same hardware as when it was saved; the saved state fills every drive, RAM and the CPU.
+        delete cfg.hda;
+        delete cfg.net_device;
+        Object.keys(resume.item.drives).forEach(function (slot) {
+          cfg[slot] = { buffer: new ArrayBuffer(resume.item.drives[slot]) };
+        });
+        if (resume.item.net) cfg.net_device = { type: 'ne2k', relay_url: 'fetch' };
+        cfg.initial_state = { buffer: resume.state };
+        app.libId = resume.item.id;
+        log('Restoring "' + resume.item.name + '" from the Library (' + formatSize(resume.state.byteLength) + ')');
+      }
+      app.runCfg = { ramMb: ramMb, vga: vgaMb, net: !!cfg.net_device, drives: {}, name: $('tb-vm').textContent };
+      ['fda', 'fdb', 'cdrom', 'hda', 'hdb'].forEach(function (s) {
+        if (cfg[s] && cfg[s].buffer) app.runCfg.drives[s] = cfg[s].buffer.byteLength;
+      });
+      let emu;
+      try {
+        emu = new window.V86(cfg);
+      } catch (err) {
+        if (isMemoryError(err)) { memoryFail(gen, err); return; }
+        throw new BootError('construct', 'The emulator constructor threw: ' + errText(err),
+          'Check the WebAssembly core and BIOS files against each other.');
+      }
+      app.emu = emu;
+      attachListeners(emu, gen);
+      finish('construct', 'created');
+      activate('firmware', 'waiting for the CPU to write output');
+      startProbe(gen);
+      armWatch(gen, CPU_START_MS, {
+        main: 'The emulator was created, but the CPU produced no output within 15 s.',
+        hint: 'Watch the Emulator events and the Firmware output row in the debug panel.'
+      }, 'firmware');
+      updateStagesFromSignals();
+      renderDebug();
+    } catch (err) {
+      if (err === STALE || !alive(gen)) return;
+      if (err instanceof BootError) fail(gen, err.stage, err.message, err.hint);
+      else if (isMemoryError(err)) memoryFail(gen, err);
+      else fail(gen, 'construct', 'Unexpected error: ' + errText(err), '');
+    }
+  }
+
+  function powerOff() {
+    app.gen += 1;
+    teardownEmu();
+    app.savedState = null;
+    app.stages.forEach(function (s) { if (s.state === 'active') s.state = 'todo'; });
+    setPower('off');
+    showIdle();
+    log('Powered off. Loaded files stay in memory for this page session.');
+    renderDebug();
+  }
+
+  function pauseResume() {
+    if (!app.emu) return;
+    if (app.power === 'running') {
+      callEmu('Pause', function () { return app.emu.stop(); });
+      setPower('paused');
+      log('Paused (memory state kept)');
+    } else if (app.power === 'paused') {
+      callEmu('Resume', function () { return app.emu.run(); });
+      setPower('running');
+      log('Resumed');
+    }
+  }
+
+  function restartVM() {
+    if (!app.emu || (app.power !== 'running' && app.power !== 'paused')) return;
+    const wasPaused = app.power === 'paused';
+    releaseAllKeys(true);
+    callEmu('Restart', function () { return app.emu.restart(); });
+    if (wasPaused) callEmu('Pause', function () { return app.emu.stop(); });
+    app.writes = 0;
+    app.serial = { bytes: 0, line: '' };
+    app.osGraphics = false;
+    app.bootFailed = false;
+    app.outputWarned = false;
+    app.runStart = Date.now();
+    app.stages.forEach(function (s) { if (s.id === 'firmware' || s.id === 'guest') { s.state = 'todo'; s.detail = ''; } });
+    hideOverlay();
+    log('Hardware reset sent to the virtual CPU');
+    renderDebug();
+  }
+
+  function rebuild() {
+    if (app.power === 'starting') return;
+    log('Rebuilding the emulator from the files in memory');
+    powerOff();
+    powerOn();
+  }
+
+  async function saveState() {
+    if (!app.emu || (app.power !== 'running' && app.power !== 'paused')) return;
+    try {
+      app.savedState = await app.emu.save_state();
+      log('State saved in memory (' + formatSize(app.savedState.byteLength) + ')');
+      const url = URL.createObjectURL(new Blob([app.savedState], { type: 'application/octet-stream' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'x86vm-' + Date.now() + '.state';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+      log('Download started. Restore it with the same RAM and VGA settings.');
+    } catch (err) {
+      log('Save state failed: ' + errText(err), 'err');
+    }
+    updateButtons();
+  }
+
+  /* Restores the state in memory, or asks for a saved .state file first. */
+  async function restoreState() {
+    if (!app.emu || (app.power !== 'running' && app.power !== 'paused')) return;
+    if (!app.savedState) {
+      pickFile('.state,.bin', async function (f) {
+        try {
+          app.savedState = await readFileToBuffer(f);
+          log('Loaded state file ' + f.name + ' (' + formatSize(f.size) + ')');
+          updateButtons();
+          await restoreState();
+        } catch (err) {
+          log('Load state failed: ' + errText(err), 'err');
+        }
+      });
+      return;
+    }
+    try {
+      await app.emu.restore_state(app.savedState);
+      log('State restored');
+    } catch (err) {
+      log('Restore state failed: ' + errText(err), 'err');
+    }
+  }
+
+  /* ================================================================
+     Setup: dependency rows, local files, disk source
+     ================================================================ */
+  function openSetup(note) {
+    renderSetup();
+    $('setup').hidden = false;
+    if (note) log(note, 'warn');
+  }
+  function closeSetup() { $('setup').hidden = true; }
+
+  function renderSetup() {
+    const rows = $('setup-rows');
+    rows.textContent = '';
+    DEP_KEYS.forEach(function (key) {
+      const d = app.dep[key];
+      const def = DEP_DEFS[key];
+      const st = depStatus(d, key);
+      const row = el('div', 'row');
+      const txt = el('div', 'txt');
+      const title = el('div', 'title', def.title);
+      title.appendChild(el('span', 'pill ' + st.cls, st.text));
+      txt.appendChild(title);
+      txt.appendChild(el('div', 'sub', def.file + ' · ' + st.detail));
+      row.appendChild(txt);
+      const btns = el('div', 'btns');
+      btns.appendChild(actionButton('Choose file…', function () { pickFile(def.accept, function (f) { setLocalDep(key, f); }); }));
+      if (d.source === 'local') btns.appendChild(actionButton('Use CDN', function () { useCdn(key); }));
+      row.appendChild(btns);
+      rows.appendChild(row);
+    });
+
+    const ds = diskStatus();
+    $('disk-status').textContent = '';
+    $('disk-status').appendChild(el('span', 'pill ' + ds.cls, ds.text));
+    $('disk-status').appendChild(document.createTextNode(' ' + ds.detail));
+    const modeSel = $('disk-mode');
+    modeSel.textContent = '';
+    Object.keys(DISK_MODES).forEach(function (k) {
+      const o = el('option', '', DISK_MODES[k].label);
+      o.value = k;
+      modeSel.appendChild(o);
+    });
+    modeSel.value = app.disk.mode;
+    $('disk-slot').value = app.disk.slot;
+    $('disk-slot').disabled = app.disk.mode !== 'local';
+    $('disk-pick').disabled = app.disk.mode !== 'local';
+
+    const missing = missingList();
+    $('setup-summary').textContent = missing.length
+      ? 'Not ready: ' + missing.join(', ') + ' must be chosen or fixed.'
+      : 'Ready. Power on starts the emulator with these files.';
+    $('setup-go').disabled = missing.length > 0 || app.power === 'starting';
+  }
+
+  function actionButton(label, fn) {
+    const b = el('button', '', label);
+    b.addEventListener('click', fn);
+    return b;
+  }
+
+  /* Opens a file picker. The callback gets the selected File. */
+  function pickFile(accept, onFile) {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = accept;
+    inp.addEventListener('change', function () {
+      if (inp.files && inp.files[0]) onFile(inp.files[0]);
+    });
+    inp.click();
+  }
+
+  async function setLocalDep(key, f) {
+    log('Reading ' + f.name + ' (' + formatSize(f.size) + ')');
+    const buf = await readFileToBuffer(f);
+    const check = validateBytes(key, buf, null);
+    app.dep[key] = { source: 'local', reach: 'unknown', detail: '', file: { name: f.name, size: f.size, buffer: buf, check: check } };
+    delete app.cache[key];
+    log(DEP_DEFS[key].title + ': selected ' + f.name + (check.errors.length ? ' (INVALID)' : ' (valid)'),
+        check.errors.length ? 'err' : null);
+    reportValidation(f.name, check);
+    renderSetup();
+    renderDebug();
+  }
+
+  function useCdn(key) {
+    app.dep[key] = { source: 'cdn', reach: 'unknown', detail: '', file: null };
+    delete app.cache[key];
+    log(DEP_DEFS[key].title + ': using the CDN copy');
+    renderSetup();
+    checkReach();
+  }
+
+  async function setLocalDisk(f) {
+    log('Reading disk ' + f.name + ' (' + formatSize(f.size) + ')');
+    const buf = await readFileToBuffer(f);
+    const slot = effectiveSlot(f.name, f.size);
+    const check = validateBytes('disk', buf, slot);
+    app.disk.mode = 'local';
+    app.disk.file = { name: f.name, size: f.size, buffer: buf, slot: slot, check: check };
+    saveSettings();
+    reportValidation(f.name, check);
+    log('Disk ' + f.name + ' will attach as ' + SLOT_LABELS[slot] + (check.errors.length ? ' (INVALID)' : ''),
+        check.errors.length ? 'err' : null);
+    renderSetup();
+    renderDebug();
+  }
+
+  function setDiskMode(mode) {
+    app.disk.mode = mode;
+    if (mode !== 'local') {
+      app.disk.reach = 'unknown';
+      app.disk.detail = '';
+    }
+    saveSettings();
+    log('Disk source: ' + DISK_MODES[mode].label);
+    renderSetup();
+    if (DISK_MODES[mode].cdn) checkReach();
+    else if (mode === 'local' && !app.disk.file) pickFile('.iso,.img,.ima,.vfd,.flp,.bin', setLocalDisk);
+  }
+
+  function setDiskSlot(v) {
+    app.disk.slot = v;
+    if (app.disk.file) {
+      app.disk.file.slot = effectiveSlot(app.disk.file.name, app.disk.file.size);
+      app.disk.file.check = validateBytes('disk', app.disk.file.buffer, app.disk.file.slot);
+      reportValidation(app.disk.file.name, app.disk.file.check);
+    }
+    saveSettings();
+    renderSetup();
+  }
+
+  /* ================================================================
+     Debug panel
+     ================================================================ */
+  function fileLine(f) {
+    if (!f) return 'not loaded';
+    return f.source + ' · ' + formatSize(f.size) + ' · ' + (f.valid ? 'valid' : 'invalid') +
+      (f.warnings ? ' · ' + f.warnings + ' warning(s)' : '');
+  }
+
+  function card(box, title, rows) {
+    const c = el('div', 'dbg-card');
+    c.appendChild(el('h3', '', title));
+    const dl = el('dl');
+    rows.forEach(function (r) {
+      dl.appendChild(el('dt', '', r[0]));
+      dl.appendChild(el('dd', '', r[1]));
+    });
+    c.appendChild(dl);
+    box.appendChild(c);
+  }
+
+  function renderDebug() {
+    if ($('debug').hidden) return;
+    const box = $('dbg-cards');
+    box.textContent = '';
+    const i = app.info;
+    const active = app.stages.find(function (s) { return s.state === 'active'; });
+    card(box, 'Boot', [
+      ['Power', app.power],
+      ['Current stage', active ? active.label : (app.power === 'running' ? 'running' : '–')],
+      ['Errors', String(app.errors.length)]
+    ]);
+    card(box, 'Stages', app.stages.map(function (s) {
+      return [s.label, s.state + (s.detail ? ' · ' + s.detail : '')];
+    }));
+    card(box, 'RAM and VGA', [
+      ['RAM', i.ramMb + ' MB'],
+      ['VGA memory', i.vgaMb + ' MB']
+    ]);
+    card(box, 'BIOS', [
+      ['SeaBIOS', fileLine(i.bios)],
+      ['VGA BIOS', fileLine(i.vga)]
+    ]);
+    card(box, 'WebAssembly and CPU', [
+      ['WASM core', fileLine(i.wasm)],
+      ['Events', 'loaded ' + yn(i.flags.loaded) + ' · ready ' + yn(i.flags.ready) + ' · started ' + yn(i.flags.started)],
+      ['Screen writes', String(app.writes)],
+      ['Serial bytes', String(app.serial.bytes)],
+      ['CPU', i.cpu || '–'],
+      ['Display', i.display]
+    ]);
+    card(box, 'Disk', i.disk ? [
+      ['Image', i.disk.name],
+      ['Size', formatSize(i.disk.size)],
+      ['Attached as', SLOT_LABELS[i.disk.slot] || i.disk.slot],
+      ['Boot signature', i.disk.bootSig === null ? 'n/a' : yn(i.disk.bootSig)]
+    ] : [['Image', 'none']]);
+    if (app.errors.length) {
+      card(box, 'Errors', app.errors.map(function (e) {
+        return [e.stage, e.message + (e.hint ? ' Hint: ' + e.hint : '')];
+      }));
+    }
+  }
+
+  function copyLog() {
+    const lines = Array.prototype.map.call($('log-list').children, function (li) { return li.textContent; });
+    const text = 'Browser: ' + navigator.userAgent + '\nState: ' + app.power +
+      '\n\n' + lines.join('\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        function () { log('Log copied to the clipboard'); },
+        function () { log('Clipboard blocked; select the log text and copy it', 'warn'); });
+    } else {
+      log('Clipboard API unavailable; select the log text and copy it', 'warn');
+    }
+  }
+
+  /* ================================================================
+     Keyboard and display focus
+     ================================================================ */
+  function makeSeq(codes, down) {
+    if (down) return codes.slice();
+    return codes.slice(0, -1).concat([codes[codes.length - 1] | 0x80]);
+  }
+  function sendScancodes(arr) {
+    if (app.power !== 'running' || !app.emu) return false;
+    try {
+      app.emu.keyboard_send_scancodes(arr);
+      return true;
+    } catch (err) {
+      log('Key input failed: ' + errText(err), 'err');
+      return false;
+    }
+  }
+  function tapKey(codes) {
+    sendScancodes(makeSeq(codes, true).concat(makeSeq(codes, false)));
+  }
+  function renderLatches() {
+    document.querySelectorAll('[data-latch]').forEach(function (b) {
+      b.classList.toggle('on', latched.has(b.dataset.latch));
+    });
+  }
+  function toggleLatch(code) {
+    if (app.power !== 'running') return;
+    if (latched.has(code)) { latched.delete(code); sendScancodes(makeSeq(KEYMAP[code], false)); }
+    else { latched.add(code); sendScancodes(makeSeq(KEYMAP[code], true)); }
+    renderLatches();
+  }
+  function releaseAllKeys(includeLatches) {
+    const seq = [];
+    physicalDown.forEach(function (codes) { seq.push.apply(seq, makeSeq(codes, false)); });
+    physicalDown.clear();
+    if (includeLatches) {
+      latched.forEach(function (code) { seq.push.apply(seq, makeSeq(KEYMAP[code], false)); });
+      latched.clear();
+    }
+    renderLatches();
+    if (seq.length) sendScancodes(seq);
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (app.power !== 'running') return;
+    if (document.activeElement !== $('screen_container')) return;
+    const codes = KEYMAP[e.code];
+    if (!codes) return;
+    e.preventDefault();
+    if (physicalDown.has(e.code)) return;
+    physicalDown.set(e.code, codes);
+    sendScancodes(makeSeq(codes, true));
+  }, true);
+  document.addEventListener('keyup', function (e) {
+    const codes = physicalDown.get(e.code);
+    if (!codes) return;
+    physicalDown.delete(e.code);
+    e.preventDefault();
+    sendScancodes(makeSeq(codes, false));
+  }, true);
+  window.addEventListener('blur', function () { releaseAllKeys(true); });
+  $('screen_container').addEventListener('mousedown', function (e) { e.preventDefault(); });
+  $('screen_container').addEventListener('dragstart', function (e) { e.preventDefault(); });
+  $('screen_container').addEventListener('pointerdown', function () {
+    if (app.power === 'running') $('screen_container').focus({ preventScroll: true });
+    if (app.power === 'running') captureMouse();
+  });
+
+  /* Mouse capture: a PS/2 mouse only reports movement, so the guest pointer and the
+     host cursor drift apart unless the host cursor is locked to the display. */
+  function showHint(text) {
+    const h = $('vm-hint');
+    h.textContent = text;
+    h.hidden = false;
+    clearTimeout(showHint.timer);
+    showHint.timer = setTimeout(function () { h.hidden = true; }, 3500);
+  }
+  function captureMouse() {
+    const box = $('screen_container');
+    if (app.power !== 'running' || document.pointerLockElement === box) return;
+    if (!box.requestPointerLock) { log('Pointer lock is not available in this browser', 'warn'); return; }
+    try {
+      const p = box.requestPointerLock();
+      if (p && p.catch) p.catch(function (err) { log('Mouse capture refused: ' + errText(err), 'warn'); });
+    } catch (err) {
+      log('Mouse capture failed: ' + errText(err), 'warn');
+    }
+  }
+  document.addEventListener('pointerlockchange', function () {
+    const locked = document.pointerLockElement === $('screen_container');
+    $('screen_container').classList.toggle('captured', locked);
+    if (locked) {
+      log('Mouse captured by the virtual machine');
+      showHint('Esc to release the mouse');
+    } else {
+      log('Mouse released');
+    }
+  });
+  document.addEventListener('pointerlockerror', function () {
+    log('Mouse capture was refused by the browser', 'warn');
+  });
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+      return;
+    }
+    const root = $('root');
+    const req = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (!req) { log('Fullscreen is not available in this browser', 'warn'); return; }
+    try {
+      const p = req.call(root);
+      if (p && p.catch) p.catch(function (err) { log('Fullscreen refused: ' + errText(err), 'warn'); });
+    } catch (err) {
+      log('Fullscreen failed: ' + errText(err), 'warn');
+    }
+  }
+
+  /* ================================================================
+     Settings and preferences (files are never saved; only choices)
+     ================================================================ */
+  function loadPrefs() {
+    try {
+      const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') || {};
+      if (typeof p.ram === 'number' && p.ram >= 16 && p.ram <= 2048) settings.ram = Math.round(p.ram);
+      if (VGA_CHOICES.indexOf(p.vga) !== -1) settings.vga = p.vga;
+      // Only remember systems that download reliably; anything else starts with KolibriOS again.
+      if (p.diskMode === 'none' || (DISK_MODES[p.diskMode] && DISK_MODES[p.diskMode].mirrored)) settings.diskMode = p.diskMode;
+      if (['auto', 'cdrom', 'fda', 'hda'].indexOf(p.slot) !== -1) settings.slot = p.slot;
+      if (typeof p.debug === 'boolean') settings.debug = p.debug;
+      if (typeof p.crt === 'boolean') settings.crt = p.crt;
+      if ([0, 512, 1024, 2048].indexOf(p.blankHd) !== -1) settings.blankHd = p.blankHd;
+      if (p.net === 'off' || p.net === 'fetch') settings.net = p.net; // the public relay was down, so a saved "relay" becomes fetch
+    } catch (err) { /* keep defaults */ }
+    app.disk.mode = settings.diskMode;
+    app.disk.slot = settings.slot;
+  }
+  function saveSettings() {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({
+        ram: settings.ram, vga: settings.vga,
+        diskMode: app.disk.mode === 'local' ? 'kolibri' : app.disk.mode,
+        slot: app.disk.slot, debug: settings.debug, net: settings.net, crt: settings.crt, blankHd: settings.blankHd
+      }));
+    } catch (err) { /* storage unavailable */ }
+  }
+
+  function syncSettings() {
+    $('set-ram').value = String(settings.ram);
+    $('set-ram-range').value = String(settings.ram);
+    renderTiers();
+    memWarning();
+    updateMemReadout();
+    $('set-vga').value = String(settings.vga);
+    $('set-net').value = settings.net;
+    $('set-hd').value = String(settings.blankHd);
+    $('set-debug').checked = settings.debug;
+  }
+  function setDebugVisible(on) {
+    settings.debug = on;
+    $('debug').hidden = !on;
+    $('set-debug').checked = on;
+    saveSettings();
+    if (on) renderDebug();
+  }
+
+  function fillSelect(id, values, suffix) {
+    const sel = $(id);
+    sel.textContent = '';
+    values.forEach(function (v) {
+      const o = el('option', '', v + suffix);
+      o.value = String(v);
+      sel.appendChild(o);
+    });
+  }
+
+  /* ================================================================
+     Wiring and startup
+     ================================================================ */
+  function wire() {
+    window.addEventListener('resize', fitCanvas);
+    $('btn-power').addEventListener('click', async function () {
+      if (app.power === 'off' || app.power === 'error') { powerOn(); return; }
+      // A PC opened from the Library is saved back before it shuts down.
+      if (app.libId && (app.power === 'running' || app.power === 'paused')) {
+        log('Saving to the Library before power off');
+        await saveToLibrary();
+      }
+      powerOff();
+    });
+    $('btn-pause').addEventListener('click', pauseResume);
+    $('btn-restart').addEventListener('click', restartVM);
+    $('btn-rebuild').addEventListener('click', rebuild);
+    $('btn-save').addEventListener('click', saveToLibrary);
+    $('btn-restore').addEventListener('click', function () { if (app.power === 'running' || app.power === 'paused') powerOff(); showLibrary(); });
+    $('btn-kb').addEventListener('click', function () {
+      const soft = $('soft-input');
+      if (document.activeElement === soft) soft.blur(); else soft.focus();
+    });
+    $('btn-fs').addEventListener('click', toggleFullscreen);
+    $('gsearch').addEventListener('submit', function (e) {
+      e.preventDefault();
+      openSearch($('gq').value);
+    });
+    $('s-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      const q = $('sq').value.trim();
+      if (q) runSearch(q);
+    });
+    $('s-close').addEventListener('click', closeSearch);
+    $('s-back').addEventListener('click', function () { $('s-article').hidden = true; $('s-results').hidden = false; });
+    $('btn-image').addEventListener('click', function () {
+      pickFile('.iso,.img,.ima,.vfd,.flp,.bin', startLocalFile);
+    });
+    $('btn-debug').addEventListener('click', function () { setDebugVisible($('debug').hidden); });
+    $('dbg-close').addEventListener('click', function () { setDebugVisible(false); });
+    $('dbg-copy').addEventListener('click', copyLog);
+    $('dbg-clear').addEventListener('click', function () { $('log-list').textContent = ''; });
+    $('btn-setup').addEventListener('click', function () { openSetup(); });
+    $('setup-close').addEventListener('click', closeSetup);
+    $('setup-check').addEventListener('click', checkReach);
+    $('setup-go').addEventListener('click', function () { closeSetup(); powerOn(); });
+    $('disk-mode').addEventListener('change', function (e) { setDiskMode(e.target.value); });
+    $('disk-slot').addEventListener('change', function (e) { setDiskSlot(e.target.value); });
+    $('disk-pick').addEventListener('click', function () {
+      pickFile('.iso,.img,.ima,.vfd,.flp,.bin', setLocalDisk);
+    });
+    $('btn-settings').addEventListener('click', function () {
+      syncSettings();
+      $('settings').hidden = false;
+    });
+    $('set-close').addEventListener('click', function () { $('settings').hidden = true; });
+    $('set-ram').addEventListener('change', function (e) { setMemory(e.target.value, settings.vga); });
+    $('set-ram-range').addEventListener('input', function (e) { $('set-ram').value = e.target.value; });
+    $('set-ram-range').addEventListener('change', function (e) { setMemory(e.target.value, settings.vga); });
+    $('set-vga').addEventListener('change', function (e) { setMemory(settings.ram, parseInt(e.target.value, 10)); });
+    $('btn-games').addEventListener('click', function () { if (game.frame) exitGame(); if (app.power !== 'off' && app.power !== 'error') powerOff(); showGames(); });
+    $('game-exit').addEventListener('click', exitGame);
+    $('btn-mem').addEventListener('click', function () { syncSettings(); $('settings').hidden = false; });
+    $('btn-crt').addEventListener('click', function () {
+      settings.crt = !settings.crt;
+      $('stage').classList.toggle('crt-off', !settings.crt);
+      saveSettings();
+    });
+    $('set-hd').addEventListener('change', function (e) {
+      settings.blankHd = parseInt(e.target.value, 10);
+      saveSettings();
+      log('Empty hard disk for CD installs: ' + (settings.blankHd ? settings.blankHd + ' MB' : 'none') + ' (applies on next power-on)');
+    });
+    $('set-net').addEventListener('change', function (e) {
+      settings.net = e.target.value;
+      saveSettings();
+      log('Network set to ' + ({ off: 'off', fetch: 'browser fetch', relay: 'public relay' })[settings.net] + ' (applies on next power-on)');
+    });
+    $('set-debug').addEventListener('change', function (e) { setDebugVisible(e.target.checked); });
+
+    document.querySelectorAll('[data-vmkey]').forEach(function (b) {
+      b.addEventListener('click', function () { if (app.power === 'running') tapKey(KEYMAP[b.dataset.vmkey]); });
+    });
+    document.querySelectorAll('[data-latch]').forEach(function (b) {
+      b.addEventListener('click', function () { toggleLatch(b.dataset.latch); });
+    });
+    document.querySelector('[data-combo="cad"]').addEventListener('click', function () {
+      if (app.power !== 'running') return;
+      sendScancodes(makeSeq(KEYMAP.ControlLeft, true).concat(makeSeq(KEYMAP.AltLeft, true),
+        makeSeq(KEYMAP.Delete, true), makeSeq(KEYMAP.Delete, false),
+        makeSeq(KEYMAP.AltLeft, false), makeSeq(KEYMAP.ControlLeft, false)));
+    });
+
+    window.addEventListener('pagehide', teardownEmu);
+    window.addEventListener('error', function (e) { log('Script error: ' + (e.message || 'unknown'), 'err'); });
+    window.addEventListener('unhandledrejection', function (e) {
+      log('Async error: ' + errText(e.reason), 'err');
+      if (e.reason && e.reason.stack) log('Stack: ' + String(e.reason.stack).split('\n').slice(0, 4).join(' | '), 'err');
+      // v86 starts up asynchronously after the constructor returns; an error there would otherwise only show as a 15 s timeout.
+      if (app.power === 'starting' && isMemoryError(e.reason)) { memoryFail(app.gen, e.reason); return; }
+      if (app.power === 'starting' && app.emu && !app.info.flags.loaded) {
+        startupFailed('v86 failed while starting: ' + errText(e.reason));
+      }
+    });
+  }
+
+  /* Mirrors console errors and warnings into the debug log. */
+  function mirrorConsole() {
+    ['error', 'warn'].forEach(function (kind) {
+      const original = console[kind].bind(console);
+      console[kind] = function () {
+        const text = Array.prototype.map.call(arguments, function (a) {
+          return a && a.message ? a.message : String(a);
+        }).join(' ');
+        log('console.' + kind + ': ' + text, kind === 'error' ? 'err' : 'warn');
+        original.apply(null, arguments);
+      };
+    });
+  }
+
+  /* Inspect the boot state from the console: type vmDebug() in F12. */
+  window.vmDebug = function () {
+    return { power: app.power, stages: app.stages, info: app.info, writes: app.writes,
+             serialBytes: app.serial.bytes, errors: app.errors, deps: app.dep, disk: app.disk };
+  };
+
+  function tickClock() {
+    $('clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  /* Entrance screen: Enter key, Space or the button opens the app. */
+  function closeIntro() {
+    const intro = $('intro');
+    if (!intro || intro.classList.contains('out')) return;
+    intro.classList.add('out');
+    setTimeout(function () { intro.hidden = true; }, 480);
+    document.removeEventListener('keydown', introKey, true);
+  }
+  function introKey(e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); closeIntro(); }
+  }
+
+  function init() {
+    $('intro-go').addEventListener('click', closeIntro);
+    document.addEventListener('keydown', introKey, true);
+    $('intro-go').focus();
+    mirrorConsole();
+    loadPrefs();
+    resetScreenDom();
+    resetRunState();
+    fillSelect('set-vga', VGA_CHOICES, ' MB');
+    tickClock();
+    setInterval(tickClock, 1000);
+    applyStaticIcons();
+    wire();
+    renderLatches();
+    setPower('off');
+    showIdle();
+    $('tb-vm').textContent = 'No disk';
+    $('stage').classList.toggle('crt-off', !settings.crt);
+    $('debug').hidden = !settings.debug;
+    $('set-debug').checked = settings.debug;
+    syncSettings();
+    log('Ready. Sources: ' + CDN.map(function (c) { return c.name; }).join(', ') + '.');
+    if (!(typeof WebAssembly === 'object' && typeof WebAssembly.instantiate === 'function')) {
+      log('This browser has no WebAssembly support; the emulator cannot run.', 'err');
+    }
+    if (app.disk.mode === 'local') {
+      openSetup('The disk image from your last session is not in memory. Choose it again.');
+    }
+    renderDebug();
+    // No auto-boot: start on the "Select system / Insert boot disk" screen, so nothing downloads or times out by itself.
+    checkReach();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
